@@ -51,3 +51,17 @@ export function* scanOrder(keys: string[], focused: () => readonly string[], ver
     yield next;
   }
 }
+
+// Check up to `workers` apps at a time, taking the next key as one finishes. `check` resolves to
+// false when the scan is over (a newer one took over): no further check starts.
+export async function scanTogether(keys: Iterator<string>, workers: number, check: (key: string) => Promise<boolean>) {
+  let going = true;
+  const worker = async () => {
+    while (going) {
+      const next = keys.next();
+      if (next.done) return;
+      if (!(await check(next.value))) going = false;
+    }
+  };
+  await Promise.all(Array.from({ length: workers }, worker));
+}

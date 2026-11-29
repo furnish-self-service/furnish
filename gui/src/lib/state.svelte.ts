@@ -6,7 +6,7 @@ export { defaultDependencies, type Queued } from './install-queue';
 import { completedActivity, historyLimit, interruptedDependents, isGroup, itemActive, readHistory, readWaitingQueue, recordProgress, trimHistory, writeHistory, type ActivityEntry, type ActivityGroup, type Summary, type Run } from './activity-history';
 import { restoreCheck, StatusCache, type AppSnapshot } from './status-cache';
 import { summarizeKit } from './kit-status';
-import { scanOrder, StatusChecks } from './status-checks';
+import { scanOrder, scanTogether, StatusChecks } from './status-checks';
 import { desktopRestart, type RestartState } from './desktop-restart';
 import type { AppInfo, CollectionInfo, KitInfo, LogLine, Settings, Status } from './api';
 import { applyBranding, type Branding } from './brand';
@@ -307,15 +307,20 @@ const focusedChecks = $derived.by(() => {
   return [];
 });
 
-/** The engine checks one app at a time. A newer catalog scan takes over its progress. */
+/** Status checks run side by side, a few at a time: some package managers answer their queries
+ *  one at a time. A newer catalog scan takes over its progress. */
+const SCAN_WORKERS = 4;
+
 async function scanApps(apps: AppInfo[], load: number) {
   store.scan = { running: true, complete: false, checked: 0, total: apps.length };
   try {
-    for (const key of scanOrder(apps.map(app => app.key), () => focusedChecks, isVerified)) {
-      if (load !== catalogLoad) return;
+    await scanTogether(scanOrder(apps.map(app => app.key), () => focusedChecks, isVerified), SCAN_WORKERS, async key => {
+      if (load !== catalogLoad) return false;
       await checkStatus(key);
-      if (load === catalogLoad) store.scan.checked++;
-    }
+      if (load !== catalogLoad) return false;
+      store.scan.checked++;
+      return true;
+    });
     if (load === catalogLoad) store.scan.complete = true;
   } finally {
     if (load === catalogLoad) store.scan.running = false;
@@ -329,12 +334,11 @@ export async function retryFailedChecks() {
   const load = catalogLoad;
   const keys = Object.keys(store.statusErrors);
   store.retryingFailedChecks = true;
-  retryBatch = (async () => {
-    for (const key of keys) {
-      if (load !== catalogLoad) break;
-      if (store.statusErrors[key] !== undefined) await checkStatus(key);
-    }
-  })();
+  retryBatch = scanTogether(keys[Symbol.iterator](), SCAN_WORKERS, async key => {
+    if (load !== catalogLoad) return false;
+    if (store.statusErrors[key] !== undefined) await checkStatus(key);
+    return true;
+  });
   try {
     await retryBatch;
   } finally {
@@ -1071,9 +1075,11 @@ async function reloadApps() {
 
 /** Apps waiting for a missing tool may be installable now (e.g. Homebrew was just installed). */
 async function recheckBlocked() {
-  for (const key of Object.keys(store.checks)) {
-    if (appStatus(key) === 'blocked') await checkStatus(key);
-  }
+  const blocked = Object.keys(store.checks).filter(key => appStatus(key) === 'blocked');
+  await scanTogether(blocked[Symbol.iterator](), SCAN_WORKERS, async key => {
+    await checkStatus(key);
+    return true;
+  });
 }
 
 /** Install the earlier version furnish offers after a failed install. */

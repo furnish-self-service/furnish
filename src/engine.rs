@@ -5,7 +5,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     sync::{
-        Mutex, OnceLock,
+        Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -51,10 +51,24 @@ const BUNDLED_RESOURCES: &[(&str, &str)] = &[
     ("furnish-installer.dsc.resource.ps1", include_str!("../resources/windows/furnish-installer.dsc.resource.ps1")),
 ];
 
-/// dsc-lib mutates the process environment (PATH) during resource discovery, so engine
-/// calls must not overlap. The GUI runs them on worker threads.
-// ponytail: one global lock; installs run one at a time, which is also what package managers want.
-static ENGINE: Mutex<()> = Mutex::new(());
+/// Engine calls that only look at the computer (status checks) share the engine and run side by
+/// side; the GUI runs them on worker threads. Those that change it (installs, previews) hold it
+/// alone: they run one at a time, which is also what package managers want, and a check never sees
+/// one halfway. The process environment that resources inherit changes only under
+/// [`ENVIRONMENT`] ([`discover`], [`configurator`]).
+static ENGINE: RwLock<()> = RwLock::new(());
+
+fn shared() -> RwLockReadGuard<'static, ()> {
+    ENGINE.read().unwrap_or_else(|e| e.into_inner())
+}
+
+fn exclusive() -> RwLockWriteGuard<'static, ()> {
+    ENGINE.write().unwrap_or_else(|e| e.into_inner())
+}
+
+/// dsc-lib mutates the process environment (PATH) during resource discovery, and furnish passes
+/// settings to resources in it: one change at a time, also between concurrent checks.
+static ENVIRONMENT: Mutex<()> = Mutex::new(());
 
 /// Set by `abort`: skip the remaining steps of the running operation.
 static ABORT: AtomicBool = AtomicBool::new(false);
@@ -544,12 +558,10 @@ fn foreign_furnish_manifests(manifests: &[(String, PathBuf)], bundled: &Path) ->
 
 /// Whether DSC finds a resource of this type on this computer.
 pub fn available(kind: &str) -> Result<bool> {
-    let _guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
-    ensure_own_resources()?;
+    let _guard = shared();
     let Ok(kind) = kind.parse::<FullyQualifiedTypeName>() else { return Ok(false) };
     let filter = DiscoveryFilter::new(&kind, None, None);
-    let mut discovery = Discovery::new();
-    discovery.find_resources(std::slice::from_ref(&filter), ProgressFormat::None)?;
+    let mut discovery = discover(std::slice::from_ref(&filter))?;
     Ok(discovery.find_resource(&filter)?.is_some())
 }
 
@@ -560,7 +572,7 @@ pub fn status(doc: &Value) -> Result<Status> {
 
 /// Status plus, for a blocked app, what it needs.
 pub fn check(doc: &Value) -> Result<Check> {
-    let _guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = shared();
     let _working = crate::load::activity(); // load-aware updates ignore what furnish causes
     let removable = unremovable_unlocked(doc)?.is_none();
     let Some(doc) = applicable(doc) else {
@@ -631,7 +643,7 @@ impl std::error::Error for WaitingForClose {}
 
 /// Check the install phase before removing anything in a reinstall.
 pub(crate) fn preflight_install(doc: &Value) -> Result<()> {
-    let _guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = exclusive();
     preflight_steps(&step_docs(doc, false)?)
 }
 
@@ -654,7 +666,7 @@ fn preflight_steps(steps: &[Value]) -> Result<()> {
 /// (Microsoft.Filesystem.File/Content)". The same test as [`check`], which runs anyway when the
 /// app's status is shown; furnish runs it right after installing to see the install worked.
 pub fn differing(doc: &Value) -> Result<Vec<String>> {
-    let _guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = shared();
     let _working = crate::load::activity();
     let Some(doc) = applicable(doc) else { return Ok(vec![]) };
     Ok(test(&doc)?.into_iter().filter(|t| !t.installed_as_required()).map(|t| format!("'{}' ({})", t.name, t.kind)).collect())
@@ -804,7 +816,7 @@ pub fn removal_doc(doc: &Value) -> Option<Value> {
 /// [`can_remove`]). A type DSC doesn't find here doesn't count: uninstalling then fails before any
 /// step runs (every step is previewed first), so nothing is changed and the error names the type.
 pub fn unremovable(doc: &Value) -> Result<Option<String>> {
-    let _guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = shared();
     unremovable_unlocked(doc)
 }
 
@@ -840,17 +852,15 @@ fn can_remove(capabilities: &[Capability]) -> bool {
 /// Whether DSC's resource of this type on this computer can remove (see [`can_remove`]); `None`
 /// if DSC doesn't find it here.
 pub fn removes(kind: &str) -> Result<Option<bool>> {
-    let _guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = shared();
     Ok(capabilities([kind])?.first().map(|(_, c)| can_remove(c)))
 }
 
 /// The capabilities of the resource types DSC finds here, from their manifests: (type as given, capabilities).
 fn capabilities<'a>(kinds: impl IntoIterator<Item = &'a str>) -> Result<Vec<(String, Vec<Capability>)>> {
-    ensure_own_resources()?;
     let parsed: Vec<(&str, FullyQualifiedTypeName)> = kinds.into_iter().filter_map(|k| Some((k, k.parse().ok()?))).collect();
     let filters: Vec<DiscoveryFilter> = parsed.iter().map(|(_, t)| DiscoveryFilter::new(t, None, None)).collect();
-    let mut discovery = Discovery::new();
-    discovery.find_resources(&filters, ProgressFormat::None)?;
+    let mut discovery = discover(&filters)?;
     let mut found = Vec::new();
     for ((kind, _), filter) in parsed.iter().zip(&filters) {
         if let Some(resource) = discovery.find_resource(filter)? {
@@ -1011,7 +1021,7 @@ pub struct Outcome {
 
 /// Preview installing (or uninstalling) an app without changing anything.
 pub fn plan(doc: &Value, uninstall: bool) -> Result<Vec<Step>> {
-    let _guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = exclusive();
     let _working = crate::load::activity(); // load-aware updates ignore what furnish causes
     preview_steps(&step_docs(doc, uninstall)?, uninstall, !uninstall)
 }
@@ -1020,7 +1030,7 @@ pub fn plan(doc: &Value, uninstall: bool) -> Result<Vec<Step>> {
 /// furnish orchestrates the steps itself because DSC only reports per-resource progress on stderr.
 /// Fails with [`Cancelled`] if the user aborted, force-stopped or refused the password dialog.
 pub fn run(doc: &Value, uninstall: bool, mut report: impl FnMut(Progress)) -> Result<()> {
-    let _guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = exclusive();
     let _working = crate::load::activity(); // load-aware updates ignore what furnish causes
     ABORT.store(false, Ordering::SeqCst);
     if let Some(file) = STOP_FILE.get() {
@@ -1166,7 +1176,7 @@ fn nix_step(resource: &Value) -> bool {
 /// Reconstruct the requested install or removal step from the service's trusted document. DSC
 /// resolves expressions with the accepted options and checks the condition before anything changes.
 pub(crate) fn apply_nixos_step(doc: &Value, request: &crate::nixos_apps::ServiceStep) -> Result<()> {
-    let _guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = exclusive();
     let steps = step_docs(doc, request.uninstall)?;
     let mut matches = steps.iter().filter(|s| {
         let resource = &s["resources"][0];
@@ -1475,14 +1485,27 @@ fn action(before: &Value, after: &Value) -> Action {
 /// Whether DSC accepts the document (parses it, runs no resource). A resource type that isn't
 /// on this computer is fine: it may be where the app is installed (see `available`).
 pub fn validate(doc: &Value) -> Result<()> {
-    let _guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = shared();
     match configurator(doc) {
         Err(e) if missing_resource(&e).is_some() => Ok(()),
         result => result.map(drop),
     }
 }
 
+/// DSC's discovery of these resource types, after furnish's own were checked.
+fn discover(filters: &[DiscoveryFilter]) -> Result<Discovery> {
+    let _environment = ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
+    ensure_own_resources()?;
+    let mut discovery = Discovery::new();
+    discovery.find_resources(filters, ProgressFormat::None)?;
+    Ok(discovery)
+}
+
+/// The configurator for a document. Concurrent checks may overwrite what it passes to resources
+/// in the environment: only steps that change the computer read `OUTSIDE_SERVICE`, and those hold
+/// the engine alone.
 fn configurator(doc: &Value) -> Result<Configurator> {
+    let _environment = ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
     ensure_own_resources()?;
     // A setting changed in the app applies to the next step.
     crate::resource_env::refresh();
