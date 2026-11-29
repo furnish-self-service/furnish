@@ -221,6 +221,9 @@ pub fn requirement(app: &crate::catalog::App, required: Option<&crate::required:
     if IN_SERVICE.load(Ordering::Relaxed) {
         return;
     }
+    // Status checks run side by side: one at a time reads and rewrites the file.
+    static STATE: Mutex<()> = Mutex::new(());
+    let _one = STATE.lock().unwrap_or_else(|e| e.into_inner());
     requirement_in(&dir().join("requirements.json"), &app.key(), &app.collection, Unmet::of(required), queue);
 }
 
@@ -276,6 +279,9 @@ fn append(event: &Event) -> Result<()> {
         event: &Event { error: event.error.as_deref().map(redact), ..event.clone() },
     };
     private_dir()?;
+    // One appends (and trims) at a time; concurrent status checks report requirements.
+    static QUEUE: Mutex<()> = Mutex::new(());
+    let _one = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     let path = queue_path();
     let mut file = crate::auth::open_private(&path, true)?;
     writeln!(file, "{}", serde_json::to_string(&report)?)?;

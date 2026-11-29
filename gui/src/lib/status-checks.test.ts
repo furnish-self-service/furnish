@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scanOrder, StatusChecks } from './status-checks.ts';
+import { scanOrder, scanTogether, StatusChecks } from './status-checks.ts';
 
 test('a startup scan and a resumed dependent share the live result in either order', async () => {
   for (const verified of [false, true]) {
@@ -60,4 +60,39 @@ test('reviewing a link cannot authorize follow-up actions for a status check', a
     gate.resolve();
     assert.equal(await result, normalScanJoins);
   }
+});
+
+test('a scan checks a few apps at a time, each once, taking the next as one finishes', async () => {
+  const gates = new Map<string, PromiseWithResolvers<void>>();
+  const started: string[] = [];
+  let running = 0, most = 0;
+  const scan = scanTogether(['a', 'b', 'c', 'd'][Symbol.iterator](), 2, async key => {
+    started.push(key);
+    most = Math.max(most, ++running);
+    const gate = Promise.withResolvers<void>();
+    gates.set(key, gate);
+    await gate.promise;
+    running--;
+    return true;
+  });
+  await Promise.resolve();
+  assert.deepEqual(started, ['a', 'b']);
+  gates.get('b')!.resolve();
+  await new Promise(r => setTimeout(r));
+  assert.deepEqual(started, ['a', 'b', 'c']);
+  for (const key of ['a', 'c']) gates.get(key)!.resolve();
+  await new Promise(r => setTimeout(r));
+  gates.get('d')!.resolve();
+  await scan;
+  assert.deepEqual(started, ['a', 'b', 'c', 'd']);
+  assert.equal(most, 2);
+});
+
+test('a scan stops starting checks once one says the scan is over', async () => {
+  const started: string[] = [];
+  await scanTogether(['a', 'b', 'c', 'd'][Symbol.iterator](), 2, async key => {
+    started.push(key);
+    return key !== 'a';
+  });
+  assert.deepEqual(started, ['a', 'b']);
 });
