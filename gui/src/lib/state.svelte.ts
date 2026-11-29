@@ -334,12 +334,11 @@ export async function retryFailedChecks() {
   const load = catalogLoad;
   const keys = Object.keys(store.statusErrors);
   store.retryingFailedChecks = true;
-  retryBatch = (async () => {
-    for (const key of keys) {
-      if (load !== catalogLoad) break;
-      if (store.statusErrors[key] !== undefined) await checkStatus(key);
-    }
-  })();
+  retryBatch = scanTogether(keys[Symbol.iterator](), SCAN_WORKERS, async key => {
+    if (load !== catalogLoad) return false;
+    if (store.statusErrors[key] !== undefined) await checkStatus(key);
+    return true;
+  });
   try {
     await retryBatch;
   } finally {
@@ -1076,9 +1075,11 @@ async function reloadApps() {
 
 /** Apps waiting for a missing tool may be installable now (e.g. Homebrew was just installed). */
 async function recheckBlocked() {
-  for (const key of Object.keys(store.checks)) {
-    if (appStatus(key) === 'blocked') await checkStatus(key);
-  }
+  const blocked = Object.keys(store.checks).filter(key => appStatus(key) === 'blocked');
+  await scanTogether(blocked[Symbol.iterator](), SCAN_WORKERS, async key => {
+    await checkStatus(key);
+    return true;
+  });
 }
 
 /** Install the earlier version furnish offers after a failed install. */

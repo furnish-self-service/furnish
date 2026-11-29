@@ -96,3 +96,15 @@ test('a scan stops starting checks once one says the scan is over', async () => 
   });
   assert.deepEqual(started, ['a', 'b']);
 });
+
+test('parallel workers check each app once, also when the opened app changes during the scan', async () => {
+  let focus: string[] = [];
+  const checked: string[] = [];
+  await scanTogether(scanOrder(['a', 'b', 'c', 'd', 'e', 'f'], () => focus, () => false), 4, async key => {
+    checked.push(key);
+    focus = key === 'a' ? ['a', 'f', 'b'] : focus;
+    await new Promise(r => setTimeout(r));
+    return true;
+  });
+  assert.deepEqual(checked.toSorted(), ['a', 'b', 'c', 'd', 'e', 'f']);
+});
