@@ -1430,6 +1430,7 @@ impl Collection {
         self.check_resources(&mut doc["resources"], allowed, &id)?;
         crate::resources::check_modes(&doc["resources"])?;
         crate::required::validate(&doc["resources"])?;
+        crate::health::specs(&doc)?;
         // Removal steps are resources too: the same policy and installer checks.
         if let Some(steps) = doc.pointer_mut("/metadata/furnish/uninstall") {
             if !steps.as_array().is_some_and(|s| !s.is_empty() && s.iter().all(Value::is_object)) {
@@ -1834,6 +1835,7 @@ impl App {
     /// The service validates a single NixOS step against its current, verified preset checkout.
     /// A checkout held by the user may delegate only a step the current preset still authorizes.
     pub(crate) fn apply_nixos_step(&self, request: &crate::nixos_apps::ServiceStep) -> Result<()> {
+        let _operation = crate::health::operation_lock()?;
         let collection = self.collection_handle();
         let _lock = collection.lock()?;
         collection.verify(&collection.head()?)?;
@@ -1867,6 +1869,56 @@ impl App {
             })
             .cloned()
             .collect()
+    }
+
+    /// Use the same execution owner as installation. Only a recorded installation is eligible.
+    pub(crate) fn health_check(&self) -> Result<Vec<crate::health::CheckEvent>> {
+        let Some(values) = self.recorded_values() else { return Ok(vec![]) };
+        if self.remote(&values) {
+            return crate::service::check_installed(&self.key());
+        }
+        self.health_check_here()
+    }
+
+    /// The service and local worker both reload the installation record and the trusted
+    /// declaration under the same cross-process lock used by installation/removal.
+    pub(crate) fn health_check_here(&self) -> Result<Vec<crate::health::CheckEvent>> {
+        let Some(_operation) = crate::health::try_operation_lock()? else { return Ok(vec![]) };
+        let collection = self.collection_handle();
+        let collection_lock = collection.lock()?;
+        let key = self.key();
+        let dir = data_dir();
+        let Some(values) = crate::options::installed_with(&dir, &key) else { return Ok(vec![]) };
+        let record = crate::versions::get(&dir, &key);
+        // A failed or partial install is not a license to run unattended commands.
+        if record.failed.is_some() { return Ok(vec![]) }
+        let Some(revision) = record.good else { return Ok(vec![]) };
+        anyhow::ensure!(matches!(revision.len(), 40 | 64) && revision.bytes().all(|c| c.is_ascii_hexdigit()), "invalid installed revision");
+        let head = collection.head()?;
+        collection.verify(&head)?;
+        let current = self.current()?;
+        let enabled = crate::health::specs(&current.doc)?;
+        if enabled.is_empty() || !crate::health::any_due(&dir, &key, &enabled) { return Ok(vec![]) }
+        if collection.head()? != head { return Ok(vec![]) }
+        // A managed per-user checkout may change while this client runs (its service owns
+        // the collection lock); in that case use an immutable extracted revision as well.
+        let snapshot;
+        let installed = if revision == head && collection_lock.is_some() {
+            current
+        } else {
+            collection.verify(&revision)?;
+            snapshot = tempfile::tempdir_in(&dir)?;
+            let version = Version { commit: revision.clone(), ..Default::default() };
+            self.earlier_at(&version, &values, snapshot.path())?
+        };
+        // Never move a repair into a different privilege context after options/policy change.
+        if crate::service::in_service() {
+            if !installed.managed || installed.per_user(&values) { return Ok(vec![]) }
+        } else if installed.remote(&values) {
+            return Ok(vec![]);
+        }
+        let doc = installed.doc_here(&values);
+        crate::health::run_app(&installed, &doc, &revision, &enabled)
     }
 
     pub fn check(&self) -> Result<crate::engine::Check> {
@@ -1990,6 +2042,7 @@ impl App {
     }
 
     pub fn install_here(&self, values: &serde_json::Map<String, Value>, which: Which, report: impl FnMut(crate::engine::Progress)) -> Result<()> {
+        let _operation = crate::health::operation_lock()?;
         let collection = self.collection_handle();
         let _lock = collection.lock()?;
         // The checkout may have changed since furnish verified it: only install a signed one.
@@ -2397,6 +2450,7 @@ impl App {
         if self.remote(&values) {
             return crate::service::run(&crate::service::Request::Uninstall { app: self.key() }, report);
         }
+        let _operation = crate::health::operation_lock()?;
         let _lock = self.collection_handle().lock()?;
         let state = self.state_dir(&values);
         self.remove_with(&values, report)?;
@@ -2432,6 +2486,7 @@ impl App {
     }
 
     pub fn reinstall_with(&self, values: &serde_json::Map<String, Value>, mut report: impl FnMut(crate::engine::Progress)) -> Result<()> {
+        let _operation = crate::health::operation_lock()?;
         let collection = self.collection_handle();
         let _lock = collection.lock()?;
         collection.verify(&collection.head()?)?;

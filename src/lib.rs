@@ -6,6 +6,7 @@ mod conditions;
 mod diagnostics;
 pub mod endpoint;
 pub mod engine;
+pub mod health;
 mod installer_download;
 pub mod load;
 pub mod locale;
