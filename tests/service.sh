@@ -154,6 +154,19 @@ resources:
     condition: "[not(variables('furnish.host').nixSetup.home)]"
     properties: { path: ~/.profile, line: 'export PATH="$HOME/.local/bin:$PATH"' }
 YAML
+cat > /srv/org/apps/health-demo.dsc.yaml <<'YAML'
+metadata:
+  furnish:
+    healthChecks:
+      marker: { intervalMinutes: 1, repairIntervalMinutes: 5 }
+resources:
+  - name: marker
+    type: Furnish/Command
+    properties:
+      test: { command: [/usr/bin/test, -f, /var/fake-pkgs/health-marker] }
+      set: [/usr/bin/touch, /var/fake-pkgs/health-marker]
+      remove: [/usr/bin/rm, -f, /var/fake-pkgs/health-marker]
+YAML
 if [ -d /dsc ]; then
     mkdir -p /usr/lib/furnish && cp -r /dsc /usr/lib/furnish/dsc
     printf 'metadata:\n  furnish:\n    categories: [Test]\nresources:\n  - name: file\n    type: Microsoft.Filesystem.File/Content\n    properties: {path: /etc/furnish-dsc-test, content: furnish}\n' > /srv/org/apps/dsc-file.dsc.yaml
@@ -215,6 +228,24 @@ as alice furnish install org/script-package || { cat /tmp/service.log; fail "scr
 [ "$(cat /var/fake-pkgs/script-package)" = /var/lib/furnish/collections/org/managers/company.pl ] || fail "wrong script checkout"
 as alice furnish uninstall org/script-package || fail "script package uninstall failed"
 [ ! -e /var/fake-pkgs/script-package ] || fail "script package is still installed"
+
+echo "== periodic repair uses the trusted service and the existing user reports queue"
+as bob furnish settings --reporting all >/dev/null
+as bob furnish health-check || fail "health check before installation failed"
+[ ! -e /var/fake-pkgs/health-marker ] || fail "health check installed an uninstalled app"
+as alice furnish install org/health-demo || fail "health app install failed"
+rm /var/fake-pkgs/health-marker
+# Bob cannot install apps but can trigger the due admin-declared check; no new credential.
+as bob furnish health-check || fail "service health check failed"
+[ "$(stat -c %U /var/fake-pkgs/health-marker)" = root ] || fail "repair did not execute as the service"
+queue=/home/bob/.local/share/furnish/reports/queue.ndjson
+grep '"event":"check"' "$queue" | grep -q '"outcome":"failed"' || fail "no check failure in the client queue"
+grep '"event":"check"' "$queue" | grep -q '"outcome":"repaired"' || fail "no repair result in the client queue"
+[ ! -e /var/lib/furnish/reports/queue.ndjson ] || fail "service wrote its own reports queue"
+rm /var/fake-pkgs/health-marker
+as alice furnish health-check || fail "second client check failed"
+[ ! -e /var/fake-pkgs/health-marker ] || fail "another user bypassed the repair interval"
+as alice furnish uninstall org/health-demo || fail "health app removal failed"
 
 echo "== others are refused"
 if out=$(as bob furnish uninstall hyperfine 2>&1); then fail "bob uninstalled"; fi

@@ -135,6 +135,8 @@ enum Command {
     },
     /// Show the reports waiting to be sent to your organization, and where they go
     Reports,
+    /// Run due health checks once (the desktop normally schedules these).
+    HealthCheck,
     /// Check a collection (a checkout of its repository) before people install from it: every
     /// file loads, installers and icons exist, expressions evaluate; shows which resources run on
     /// Windows, macOS and Linux. Exits with 1 on errors. Installs nothing.
@@ -542,7 +544,7 @@ fn main() -> ExitCode {
 
 fn run(command: Command) -> Result<()> {
     // Collections the admin provides are set up for every user.
-    if !matches!(command, Command::Collection(CollectionCommand::Update { dry_run: true, .. }) | Command::Settings { .. } | Command::SelfUpdate { .. } | Command::Reports | Command::Check { .. } | Command::Service { .. } | Command::Login { .. } | Command::Logout { .. }) {
+    if !matches!(command, Command::Collection(CollectionCommand::Update { dry_run: true, .. }) | Command::Settings { .. } | Command::SelfUpdate { .. } | Command::Reports | Command::HealthCheck | Command::Check { .. } | Command::Service { .. } | Command::Login { .. } | Command::Logout { .. }) {
         for problem in catalog::ensure_presets() {
             eprintln!("warning: {problem}");
         }
@@ -572,6 +574,7 @@ fn run(command: Command) -> Result<()> {
         }
         Command::NixosResource(_) => unreachable!("run before anything else"),
         Command::List => list(),
+        Command::HealthCheck => furnish::health::tick(),
         Command::Login { endpoint } => {
             let origin = endpoint_origin(&endpoint)?;
             let description = furnish::endpoint::discover(&origin)?;

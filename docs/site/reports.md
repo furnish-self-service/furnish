@@ -17,8 +17,8 @@ The setting `reporting` decides what furnish sends:
 | Value | Reports |
 |---|---|
 | `off` (default) | none |
-| `errors` | failed installs, updates and uninstalls, failed collection updates, installs of an earlier version after a failure, and installed versions that [required versions](versions.md#required-versions) don't accept |
-| `all` | also successful ones, and once a day the list of installed apps |
+| `errors` | failed installs, updates and uninstalls, failed collection updates, failed health checks and repairs, installs of an earlier version after a failure, and installed versions that [required versions](versions.md#required-versions) don't accept |
+| `all` | also successful operations and repairs, and once a day the list of installed apps |
 
 People see the setting under Reports to your organization on the Settings page, and `furnish reports` shows what is waiting to be sent.
 
@@ -41,16 +41,19 @@ Each report is one log record. furnish sets the time it happened, the severity (
 | `device.id` | A random ID furnish created for this user on this computer (resource) |
 | `host.name` | The computer's name, only with `reportHostname: true` (resource) |
 | `user.email` | The signed-in user's e-mail address, added by the receiver from the proxy's header |
-| `furnish.event` | `install`, `update`, `uninstall`, `reinstall`, `fallback`, `collectionUpdate`, `requirement` or `inventory` |
-| `furnish.outcome` | `succeeded`, `failed`, `cancelled`; `reported` for an inventory; for a requirement `notAcceptable` (the installed version isn't acceptable, an acceptable one is offered), `noneOffered` (no acceptable version is offered), `unknown` (furnish can't read the installed version, for example of a program installed outside furnish) or `acceptable` (acceptable again) |
+| `furnish.event` | `install`, `update`, `uninstall`, `reinstall`, `fallback`, `collectionUpdate`, `requirement`, `inventory` or `check` |
+| `furnish.outcome` | `succeeded`, `failed`, `cancelled`; `reported` for an inventory; for a requirement `notAcceptable` (the installed version isn't acceptable, an acceptable one is offered), `noneOffered` (no acceptable version is offered), `unknown` (furnish can't read the installed version, for example of a program installed outside furnish) or `acceptable` (acceptable again); for a health check `failed`, `repaired` or `repairFailed` |
 | `furnish.app`, `furnish.collection` | The app (`collection/app`) and its collection |
 | `furnish.collection.commit` | The collection's commit the app was installed from, or a collection update went to |
-| `furnish.trigger` | `user`, `update` (automatic updates) or `autoInstall` |
+| `furnish.step` | The DSC resource name for a health check |
+| `furnish.trigger` | `user`, `update` (automatic updates), `autoInstall` or `check` |
 | `error.message`, `furnish.duration_ms` | The error message of a failure, and how long it took |
 | `furnish.apps` | For an inventory: each installed app as `app` and `status` (`installed` or `needsUpdate`) |
 | `furnish.installed_version`, `furnish.offered_version` | For `notAcceptable` and `noneOffered`: the installed version and the newest one offered; for `unknown`, the newest one offered |
 
 furnish reports a requirement only when it changes, so a computer that stays on a version that isn't acceptable reports it once. It keeps what it reported last in `reports/requirements.json`. The dashboard's panel of devices on a version that isn't acceptable therefore only lists devices that reported within its time range.
+
+Health checks report each due failed test and each repair outcome (`repairFailed` is `ERROR`, `repaired` is `INFO`). Successful routine tests are not reported. The desktop receives safe outcomes from the service and queues them in the existing user reports queue; the sign-in identifies the reporting user, not the actor of a system repair. The service never receives reporting credentials. A lost IPC response can lose a report, but cannot reset the persisted repair budget. Once a report is in the user's queue, offline sending and retry work as for other reports. Use `furnish health-check` to run a due check once without the desktop.
 
 Loki, in the endpoint's reports add-on, makes labels of `furnish.event` and `furnish.outcome` and files values other than these under `other`, because a client could otherwise create so many streams that Loki stops taking reports.
 

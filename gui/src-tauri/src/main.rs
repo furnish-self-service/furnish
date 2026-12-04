@@ -945,6 +945,19 @@ fn main() -> std::process::ExitCode {
             }
             // The policy may have changed the setting, or furnish moved (AppImage).
             std::thread::spawn(autostart::sync);
+            // A native worker keeps running while the webview is hidden. No progress or
+            // notification is emitted for health checks, and quit/restart respects the guard.
+            let checks = app.handle().clone();
+            std::thread::spawn(move || loop {
+                if let Some(running) = tray::Running::try_start_idle(&checks) {
+                    if let Err(err) = furnish::health::tick() {
+                        eprintln!("warning: health checks: {err:#}");
+                    }
+                    drop(running);
+                    furnish::reports::send();
+                }
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            });
             // Bring the confirmation into view, including when the desktop is hidden in the tray.
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {

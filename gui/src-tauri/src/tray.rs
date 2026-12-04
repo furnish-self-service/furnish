@@ -114,6 +114,14 @@ impl Running {
         state.running += 1;
         Some(Running(app.clone()))
     }
+
+    /// Do not start background checks while foreground work is running.
+    pub fn try_start_idle(app: &AppHandle) -> Option<Self> {
+        let mut state = ACTIVITY.lock().unwrap_or_else(|e| e.into_inner());
+        if state.running != 0 || state.quitting || state.restarting { return None; }
+        state.running += 1;
+        Some(Running(app.clone()))
+    }
 }
 
 impl Drop for Running {
