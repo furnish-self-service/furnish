@@ -20,6 +20,32 @@ metadata:
 
 With this declaration a successful install or update that changes any step produces the notice. An already up-to-date install produces no new notice.
 
+## Periodic health checks
+
+An app can opt a top-level `Furnish/Command` step into periodic health checks. The step's existing `test` and `set` are reused; do not write a separate monitoring script or supply reporting credentials.
+
+```yaml
+metadata:
+  furnish:
+    perUser: true
+    healthChecks:
+      vpn-dns:
+        intervalMinutes: 5
+        repairIntervalMinutes: 60
+resources:
+  - name: vpn-dns
+    type: Furnish/Command
+    properties:
+      test:
+        command: [vpn-profile, check-dns]
+      set: [vpn-profile, reconnect]
+      remove: keep
+```
+
+Here `vpn-profile` stands for the VPN's own command-line program. Intervals are whole minutes (1–10080); if omitted, `repairIntervalMinutes` equals `intervalMinutes`. A failed test can start at most one repair per repair interval. A repair that fails remains blocked until a later test actually passes, including after a desktop or service restart. A successful repair does not reset the cooldown. Checks run only for recorded successful installations, with the installed options and revision; removing or changing the check declaration in the current collection disables the earlier check. A missing historical revision is not replaced with the latest code. Tests and repair commands must be non-interactive, safe to run in the background, and return promptly. This first version supports native command steps only, not adapters, removal steps, file comparisons, packages or apps requiring a new session.
+
+The desktop application schedules checks even when its window is hidden. Checks pause when the desktop is not running. For preset system installations the service executes the due check in its own context: the explicit declaration in the administrator's verified collection authorizes the operation, not any command or option supplied by the user. Personal apps run in the desktop's user context. Failed tests and repair results use the existing [reports](reports.md) transport; a successful repair does not show a notification. Reporting can be turned off without disabling the checks.
+
 ## Host information
 
 Resource steps and dependencies can use the DSC variable `variables('furnish.host')` to choose an install method for the current computer.

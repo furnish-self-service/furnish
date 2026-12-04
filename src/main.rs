@@ -135,6 +135,8 @@ enum Command {
     },
     /// Show the reports waiting to be sent to your organization, and where they go
     Reports,
+    /// Run due health checks once (the desktop normally schedules these).
+    HealthCheck,
     /// Check a collection (a checkout of its repository) before people install from it: every
     /// file loads, installers and icons exist, expressions evaluate; shows which resources run on
     /// Windows, macOS and Linux. Exits with 1 on errors. Installs nothing.
@@ -542,7 +544,7 @@ fn main() -> ExitCode {
 
 fn run(command: Command) -> Result<()> {
     // Collections the admin provides are set up for every user.
-    if !matches!(command, Command::Collection(CollectionCommand::Update { dry_run: true, .. }) | Command::Settings { .. } | Command::SelfUpdate { .. } | Command::Reports | Command::Check { .. } | Command::Service { .. } | Command::Login { .. } | Command::Logout { .. }) {
+    if !matches!(command, Command::Collection(CollectionCommand::Update { dry_run: true, .. }) | Command::Settings { .. } | Command::SelfUpdate { .. } | Command::Reports | Command::HealthCheck | Command::Check { .. } | Command::Service { .. } | Command::Login { .. } | Command::Logout { .. }) {
         for problem in catalog::ensure_presets() {
             eprintln!("warning: {problem}");
         }
@@ -572,6 +574,7 @@ fn run(command: Command) -> Result<()> {
         }
         Command::NixosResource(_) => unreachable!("run before anything else"),
         Command::List => list(),
+        Command::HealthCheck => furnish::health::tick(),
         Command::Login { endpoint } => {
             let origin = endpoint_origin(&endpoint)?;
             let description = furnish::endpoint::discover(&origin)?;
@@ -1516,7 +1519,11 @@ fn install_previous(app: &catalog::App, version: &catalog::Version) -> Result<()
 
 fn uninstall_app(app: &catalog::App) -> Result<()> {
     let check = app.check_for_uninstall()?;
-    if matches!(check.status, Status::NotInstalled | Status::Unavailable) {
+    // A recorded install can be partially missing. Remove the remaining resources and
+    // clear the record so that later health checks do not repair an uninstalled app.
+    if check.status == Status::Unavailable
+        || (check.status == Status::NotInstalled && app.recorded_values().is_none())
+    {
         println!("✓ {} is not installed", app.id);
         return Ok(());
     }
