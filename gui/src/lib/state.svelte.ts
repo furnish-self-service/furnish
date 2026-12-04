@@ -634,6 +634,12 @@ export function setAutoUpdate(key: string, on: boolean) {
   changeSettings({ noAutoUpdate: on ? off : [...off, key] });
 }
 
+/** Automatic repair for one app (on by default); keep preferences under the global opt-out. */
+export function setAutoRepair(key: string, on: boolean) {
+  const off = (store.settings?.noAutoRepair ?? []).filter((k) => k !== key);
+  return changeSettings({ noAutoRepair: on ? off : [...off, key] });
+}
+
 // --- furnish's own updates
 
 let selfCheckedAt = 0;

@@ -95,6 +95,15 @@ enum Command {
         /// Turn automatic updates off for an app
         #[arg(long, value_name = "APP")]
         no_auto_update: Vec<String>,
+        /// Disable automatic repair for all apps (checks still run)
+        #[arg(long, value_name = "BOOL")]
+        disable_auto_repair: Option<bool>,
+        /// Turn automatic repair on for an app again
+        #[arg(long, value_name = "APP")]
+        auto_repair: Vec<String>,
+        /// Turn automatic repair off for an app
+        #[arg(long, value_name = "APP")]
+        no_auto_repair: Vec<String>,
         /// Update collections when the desktop app starts
         #[arg(long)]
         update_on_launch: Option<bool>,
@@ -663,7 +672,7 @@ fn run(command: Command) -> Result<()> {
         Command::Reports => reports(),
         Command::SelfUpdate { check } => self_update(check),
         Command::Check { dir, profiles } => check(&dir, profiles.as_deref()),
-        Command::Settings { update_on_launch, update_interval, auto_update, no_auto_update, load_aware_updates, collections, reporting, report_hostname, fallback_language, self_update, update_channel, nixos } => {
+        Command::Settings { update_on_launch, update_interval, auto_update, no_auto_update, disable_auto_repair, auto_repair, no_auto_repair, load_aware_updates, collections, reporting, report_hostname, fallback_language, self_update, update_channel, nixos } => {
             nixos.apply()?;
             if let Some(channel) = update_channel {
                 anyhow::ensure!(furnish::selfupdate::detect().updates_itself(), "this installation follows its package source; change the channel there");
@@ -709,6 +718,22 @@ fn run(command: Command) -> Result<()> {
                 }
                 set("noAutoUpdate", off.into())?;
             }
+            if let Some(disabled) = disable_auto_repair {
+                set("disableAutoRepair", disabled.into())?;
+            }
+            if !auto_repair.is_empty() || !no_auto_repair.is_empty() {
+                let mut off = furnish::settings::load().no_auto_repair;
+                let key = |name: &str| catalog::find_app(name).map(|a| a.key());
+                for name in &no_auto_repair {
+                    let key = key(name)?;
+                    if !off.contains(&key) { off.push(key); }
+                }
+                for name in &auto_repair {
+                    let key = key(name)?;
+                    off.retain(|k| k != &key);
+                }
+                set("noAutoRepair", off.into())?;
+            }
             let effective = furnish::settings::effective();
             for warning in &effective.warnings {
                 eprintln!("warning: {warning}");
@@ -732,6 +757,10 @@ fn run(command: Command) -> Result<()> {
             match s.no_auto_update.as_slice() {
                 [] => println!("app updates:       automatic for all apps{}", org("noAutoUpdate")),
                 apps => println!("app updates:       automatic, except {}{}", apps.join(", "), org("noAutoUpdate")),
+            }
+            println!("auto repair:       {}{}", if s.disable_auto_repair { "disabled for all apps" } else { "enabled" }, org("disableAutoRepair"));
+            if !s.no_auto_repair.is_empty() {
+                println!("repair exclusions: {}{}", s.no_auto_repair.join(", "), org("noAutoRepair"));
             }
             println!("reports:           {}{}{}", s.reporting, if s.report_hostname { ", with this computer's name" } else { "" }, org("reporting"));
             println!("fallback language: {} (for collection texts not in the app's language){}", s.fallback_language, org("fallbackLanguage"));

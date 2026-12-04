@@ -46,6 +46,10 @@ Here `vpn-profile` stands for the VPN's own command-line program. Intervals are 
 
 The desktop application schedules checks even when its window is hidden. Checks pause when the desktop is not running. For preset system installations the service executes the due check in its own context: the explicit declaration in the administrator's verified collection authorizes the operation, not any command or option supplied by the user. Personal apps run in the desktop's user context. Failed tests and repair results use the existing [reports](reports.md) transport; a successful repair does not show a notification. Reporting can be turned off without disabling the checks.
 
+Automatic repair is enabled by default for each app with health checks. On an app's page, turn off **Repair automatically** to exclude it. In Settings, turn on **Disable automatic repair** to suspend all automatic repairs; this global opt-out is off by default and preserves individual app choices. Checks, failed-check reports, cooldowns and failure latches remain active. Changes take effect on subsequent checks; a service check already dispatched may still complete its repair. The CLI provides `furnish settings --no-auto-repair collection/app`, `--auto-repair collection/app` and `--disable-auto-repair true` (or `false`).
+
+These preferences belong to the desktop user. The service honors that caller's preference and its own effective settings; another signed-in user can still request an eligible system-wide repair. Administrators can disable repair on the computer with the native policy setting `disableAutoRepair: { value: true, locked: true }` under `settings`.
+
 ## Host information
 
 Resource steps and dependencies can use the DSC variable `variables('furnish.host')` to choose an install method for the current computer.

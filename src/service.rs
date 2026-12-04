@@ -68,7 +68,13 @@ pub enum Request {
         install_into: Option<String>,
     },
     /// Run only the due health checks of an already-installed, managed app. No caller values.
-    CheckInstalled { app: String },
+    CheckInstalled {
+        app: String,
+        /// The requesting desktop's opt-out; the service also checks its own effective policy.
+        /// Old or incomplete requests may test, but never repair.
+        #[serde(default)]
+        allow_repair: bool,
+    },
     /// Only this Furnish/NixOS step of a preset per-user app needs a system rebuild.
     NixosStep { step: crate::nixos_apps::ServiceStep, install_into: Option<String> },
     Uninstall { app: String },
@@ -137,8 +143,8 @@ pub fn run(request: &Request, mut report: impl FnMut(Progress)) -> Result<()> {
     }
 }
 
-pub(crate) fn check_installed(app: &str) -> Result<Vec<crate::health::CheckEvent>> {
-    match call(&Request::CheckInstalled { app: app.into() }, &mut |_| {})? {
+pub(crate) fn check_installed(app: &str, allow_repair: bool) -> Result<Vec<crate::health::CheckEvent>> {
+    match call(&Request::CheckInstalled { app: app.into(), allow_repair }, &mut |_| {})? {
         Reply::Checked(events) => Ok(events),
         other => bail!("unexpected health check answer from the furnish service: {other:?}"),
     }
@@ -508,14 +514,14 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
                 }
             };
         }
-        Request::CheckInstalled { app: key } => {
+        Request::CheckInstalled { app: key, allow_repair } => {
             // Admin opt-in in the service's own verified checkout authorizes this periodic
             // operation, not the caller. No option values, script, interval, requester or
             // elevation prompt can be supplied. Only safe structured outcomes go back.
             #[cfg(unix)]
             anyhow::ensure!(caller.is_some(), "can't identify the health check caller");
             let Ok(_running) = RUNNING.try_lock() else { return Ok(Reply::Checked(vec![])) };
-            return match app(&key).and_then(|app| app.health_check_here()) {
+            return match app(&key).and_then(|app| app.health_check_here(allow_repair)) {
                 Ok(events) => Ok(Reply::Checked(events)),
                 Err(err) => {
                     eprintln!("warning: health check {key}: {err:#}");

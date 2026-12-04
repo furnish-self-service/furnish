@@ -26,6 +26,7 @@ export interface AppInfo {
   /** Shown instead of `icon` in dark mode (`metadata.furnish.iconDark`). */
   iconDark: string | null;
   resources: Resource[];
+  hasHealthChecks: boolean;
   /** The app's DSC configuration document, as written in the collection. */
   source: string;
   /** Apps installed first: required ones always, optional ones if the user keeps them selected. */
@@ -430,6 +431,10 @@ export interface Settings {
   updateIntervalMinutes: number;
   /** Apps (`collection/app`) whose updates are not installed automatically. */
   noAutoUpdate: string[];
+  /** Disable automatic repair for all apps; health checks continue. */
+  disableAutoRepair: boolean;
+  /** Apps (`collection/app`) whose automatic repairs are disabled. */
+  noAutoRepair: string[];
   /** Postpone automatic updates while the computer is busy. */
   loadAwareUpdates: boolean;
   loadLimits: { cpuPercent: number; memoryPercent: number; networkKbps: number };

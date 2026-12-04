@@ -46,6 +46,8 @@ struct AppInfo {
     /// Data URL of the icon for dark mode (`metadata.furnish.iconDark`).
     icon_dark: Option<String>,
     resources: Vec<ResourceInfo>,
+    /// The app declares one or more periodic health checks.
+    has_health_checks: bool,
     /// The DSC configuration document as written in the collection, for experts to inspect.
     source: String,
     /// Apps installed first: required ones always, optional ones if chosen (for the current options).
@@ -228,6 +230,7 @@ fn app_info(app: &App) -> AppInfo {
         icon: app.icon.as_deref().and_then(icon_data_url),
         icon_dark: app.icon_dark.as_deref().and_then(icon_data_url),
         resources,
+        has_health_checks: app.doc.pointer("/metadata/furnish/healthChecks").and_then(serde_json::Value::as_object).is_some_and(|checks| !checks.is_empty()),
         source: fs::read_to_string(&app.path).unwrap_or_default(),
         dependencies: items(&app.collection, &app.dependencies_for(&current_values)),
         installed_requirements: app

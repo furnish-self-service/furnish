@@ -193,14 +193,23 @@ pub(crate) fn any_due(dir: &Path, app: &str, enabled: &BTreeMap<String, Spec>) -
     })
 }
 
-pub(crate) fn run_app(app: &crate::catalog::App, doc: &Value, revision: &str, enabled: &BTreeMap<String, Spec>) -> Result<Vec<CheckEvent>> {
+pub(crate) fn run_app(app: &crate::catalog::App, doc: &Value, revision: &str, enabled: &BTreeMap<String, Spec>, allow_repair: bool) -> Result<Vec<CheckEvent>> {
     let dir = crate::catalog::data_dir();
+    let key = app.key();
     let mut events = Vec::new();
     for (name, spec) in specs(doc)? {
         // A removed/changed declaration in the current collection revokes the old one.
         if enabled.get(&name) != Some(&spec) { continue }
-        let path = state_path(&dir, &app.key(), &name);
-        match check_one(&path, spec, now, |reserve| crate::engine::health_step(doc, &name, reserve)) {
+        let path = state_path(&dir, &key, &name);
+        // Tests still run, including when repairs are disabled. Do not spend or clear the
+        // persistent repair budget simply because the setting changed. The service must
+        // respect both the caller's opt-out and the service owner's effective settings.
+        match check_one(&path, spec, now, |reserve| {
+            crate::engine::health_step(doc, &name, &mut || {
+                if !allow_repair || !crate::settings::auto_repair_allowed(&key) { return Ok(false); }
+                reserve()
+            })
+        }) {
             Ok(results) => events.extend(results.into_iter().map(|(outcome, reason)| CheckEvent {
                 app: app.key(), collection: app.collection.clone(), revision: revision.into(), step: name.clone(), outcome, reason,
             })),
@@ -230,6 +239,44 @@ mod tests {
 
     fn spec() -> Spec { Spec { interval_minutes: 1, repair_interval_minutes: Some(5) } }
     fn outcomes(events: Vec<(Outcome, Option<String>)>) -> Vec<Outcome> { events.into_iter().map(|e| e.0).collect() }
+
+    #[test]
+    fn auto_repair_defaults_and_opt_out_precedence() {
+        let mut settings: crate::settings::Settings = serde_json::from_value(json!({})).unwrap();
+        assert!(!settings.disable_auto_repair);
+        assert!(settings.no_auto_repair.is_empty());
+        assert!(settings.auto_repair_allowed("org/vpn"));
+        settings.no_auto_repair.push("org/vpn".into());
+        assert!(!settings.auto_repair_allowed("org/vpn"));
+        assert!(settings.auto_repair_allowed("org/other"));
+        settings.disable_auto_repair = true;
+        assert!(!settings.auto_repair_allowed("org/vpn"));
+        assert!(!settings.auto_repair_allowed("org/other"));
+        settings.disable_auto_repair = false;
+        assert!(!settings.auto_repair_allowed("org/vpn"));
+        assert!(settings.auto_repair_allowed("org/other"));
+        let round_trip: crate::settings::Settings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(round_trip, settings);
+    }
+
+    #[test]
+    fn native_policy_can_lock_the_global_opt_out() {
+        let policy: crate::policy::Policy = serde_json::from_value(json!({
+            "settings": {"disableAutoRepair": {"value": true, "locked": true}}
+        })).unwrap();
+        let choices = json!({"disableAutoRepair": false, "noAutoRepair": []});
+        let effective = crate::settings::merge(&policy, choices.as_object().unwrap());
+        assert!(!effective.settings.auto_repair_allowed("org/vpn"));
+        assert!(effective.locked.iter().any(|key| key == "disableAutoRepair"));
+    }
+
+    #[test]
+    fn older_service_requests_do_not_authorize_repairs() {
+        let request: crate::service::Request = serde_json::from_value(json!({
+            "checkInstalled": {"app": "org/vpn"}
+        })).unwrap();
+        assert!(matches!(request, crate::service::Request::CheckInstalled { allow_repair: false, .. }));
+    }
 
     #[test]
     fn repair_is_latched_across_runs_until_healthy_and_cooldown_expires() {

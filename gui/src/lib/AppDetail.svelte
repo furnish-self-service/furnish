@@ -4,7 +4,7 @@
   import { tick } from 'svelte';
   import CollectionAvatar from './CollectionAvatar.svelte';
   import type { AppInfo } from './api';
-  import { appStatus, store, appName, appDescription, categoryName, uninstall, install, reinstall, defaultDependencies, setAutoUpdate, isLocked, isPending, installPrevious, installCurrent, externalStatus, packageUpdateLabel, requiredUpdate } from './state.svelte';
+  import { appStatus, store, appName, appDescription, categoryName, uninstall, install, reinstall, defaultDependencies, setAutoUpdate, setAutoRepair, isLocked, isPending, installPrevious, installCurrent, externalStatus, packageUpdateLabel, requiredUpdate } from './state.svelte';
   import { describeNeeds, describeRequired, unmet } from './required';
   import Options from './Options.svelte';
   import OptionChanges from './OptionChanges.svelte';
@@ -43,6 +43,7 @@
     chosen = defaultDependencies(app);
   });
   const autoUpdate = $derived(!store.settings?.noAutoUpdate.includes(app.key));
+  const autoRepair = $derived(!store.settings?.noAutoRepair.includes(app.key));
 
   const check = $derived(store.checks[app.key]);
   const status = $derived(appStatus(app.key));
@@ -145,6 +146,18 @@
             : t(isLocked('noAutoUpdate') ? 'app.autoUpdateLocked' : 'app.autoUpdate')}
         </label>
         {#if securityUpdate}<p class="auto-note">{t('app.autoUpdateRequired', { collection: app.collection })}</p>{/if}
+      {/if}
+      {#if app.hasHealthChecks && store.settings}
+        <label class="auto">
+          <input
+            type="checkbox"
+            checked={autoRepair && !store.settings.disableAutoRepair}
+            disabled={store.settings.disableAutoRepair || isLocked('noAutoRepair')}
+            onchange={(e) => setAutoRepair(app.key, e.currentTarget.checked)}
+          />
+          {t(isLocked('noAutoRepair') ? 'app.autoRepairLocked' : 'app.autoRepair')}
+        </label>
+        {#if store.settings.disableAutoRepair}<p class="auto-note">{t('app.autoRepairGlobalOff')}</p>{/if}
       {/if}
     </div>
   </header>
