@@ -134,6 +134,7 @@
     {#if store.settings}
       <a href="#startup-title">{t('settings.startup')}</a>
       <a href="#updates-title">{t('settings.updates')}</a>
+      <a href="#auto-repair-title">{t('settings.autoRepair')}</a>
       <a href="#language-title">{t('settings.language')}</a>
       {#if destinations.length || isLocked('reporting')}<a href="#reports-title">{t('settings.reports')}</a>{/if}
     {/if}
@@ -261,6 +262,29 @@
               })}
             </p>
           </details>
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="auto-repair-title">
+      <h2 id="auto-repair-title">{t('settings.autoRepair')}</h2>
+      <ul class="rows preference-list">
+        <li>
+          <label class="row">
+            <span class="text">
+              <span class="label">{t('settings.disableAutoRepair')}</span>
+              <span class="desc">{t('settings.disableAutoRepairText')}</span>
+              {@render locked('disableAutoRepair')}
+            </span>
+            <span class="control">
+              <input
+                type="checkbox"
+                checked={store.settings.disableAutoRepair}
+                disabled={isLocked('disableAutoRepair')}
+                onchange={(e) => changeSettings({ disableAutoRepair: e.currentTarget.checked })}
+              />
+            </span>
+          </label>
         </li>
       </ul>
     </section>

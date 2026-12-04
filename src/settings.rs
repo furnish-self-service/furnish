@@ -24,6 +24,10 @@ pub struct Settings {
     pub update_interval_minutes: u32,
     /// Apps (`collection/app`) whose updates are not installed automatically.
     pub no_auto_update: Vec<String>,
+    /// Disable automatic repairs for every app; periodic tests and reports continue.
+    pub disable_auto_repair: bool,
+    /// Apps (`collection/app`) excluded from automatic repair.
+    pub no_auto_repair: Vec<String>,
     /// Postpone automatic updates while the computer is busy (5-minute averages over `load_limits`).
     pub load_aware_updates: bool,
     pub load_limits: crate::load::Limits,
@@ -183,6 +187,8 @@ impl Default for Settings {
             update_on_launch: true,
             update_interval_minutes: 30,
             no_auto_update: Vec::new(),
+            disable_auto_repair: false,
+            no_auto_repair: Vec::new(),
             load_aware_updates: true,
             load_limits: crate::load::Limits::default(),
             parameters: Default::default(),
@@ -254,6 +260,34 @@ pub fn load() -> Settings {
 
 pub fn effective() -> Effective {
     merge(&crate::policy::load(), &user_choices())
+}
+
+impl Settings {
+    /// The global opt-out takes precedence without changing the app's saved preference.
+    pub fn auto_repair_allowed(&self, app: &str) -> bool {
+        !self.disable_auto_repair && !self.no_auto_repair.iter().any(|key| key == app)
+    }
+}
+
+/// Reload immediately before an unattended set. An unreadable or invalid repair setting
+/// must not silently turn a user's opt-out into permission to mutate the computer.
+pub(crate) fn auto_repair_allowed(app: &str) -> bool {
+    let choices = match read_choices() {
+        Ok(choices) => choices,
+        Err(err) => {
+            eprintln!("warning: skipping automatic repair: {err:#}");
+            return false;
+        }
+    };
+    let policy = if crate::service::in_service() { crate::policy::load_native() } else { crate::policy::load() };
+    let effective = merge(&policy, &choices);
+    if effective.warnings.iter().any(|warning| match warning {
+        Warning::Endpoint { key, .. } | Warning::Policy { key, .. } | Warning::User { key, .. } =>
+            matches!(key.as_str(), "disableAutoRepair" | "noAutoRepair"),
+        Warning::InvalidSettings { .. } => true,
+        _ => false,
+    }) { return false; }
+    effective.settings.auto_repair_allowed(app)
 }
 
 /// Change one setting for this user. Fails if the policy locks it, or the name or value is wrong.

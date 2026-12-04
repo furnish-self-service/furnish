@@ -236,9 +236,21 @@ as bob furnish health-check || fail "health check before installation failed"
 as alice furnish install org/health-demo || fail "health app install failed"
 rm /var/fake-pkgs/health-marker
 # Bob cannot install apps but can trigger the due admin-declared check; no new credential.
+as bob furnish settings --no-auto-repair org/health-demo >/dev/null
+as bob furnish health-check || fail "check with app repair disabled failed"
+[ ! -e /var/fake-pkgs/health-marker ] || fail "service ignored per-app repair opt-out"
+queue=/home/bob/.local/share/furnish/reports/queue.ndjson
+grep '"event":"check"' "$queue" | grep -q '"outcome":"failed"' || fail "disabled repair suppressed failure report"
+if grep '"event":"check"' "$queue" | grep -q '"outcome":"repaired"'; then fail "disabled repair was reported as repaired"; fi
+# Move only the check clock, without clearing the repair latch or budget.
+sed -i 's/"lastCheck":[0-9]*/"lastCheck":0/' /var/lib/furnish/health/*.json
+as bob furnish settings --auto-repair org/health-demo --disable-auto-repair true >/dev/null
+as bob furnish health-check || fail "check with global repair disabled failed"
+[ ! -e /var/fake-pkgs/health-marker ] || fail "service ignored global repair opt-out"
+sed -i 's/"lastCheck":[0-9]*/"lastCheck":0/' /var/lib/furnish/health/*.json
+as bob furnish settings --disable-auto-repair false >/dev/null
 as bob furnish health-check || fail "service health check failed"
 [ "$(stat -c %U /var/fake-pkgs/health-marker)" = root ] || fail "repair did not execute as the service"
-queue=/home/bob/.local/share/furnish/reports/queue.ndjson
 grep '"event":"check"' "$queue" | grep -q '"outcome":"failed"' || fail "no check failure in the client queue"
 grep '"event":"check"' "$queue" | grep -q '"outcome":"repaired"' || fail "no repair result in the client queue"
 [ ! -e /var/lib/furnish/reports/queue.ndjson ] || fail "service wrote its own reports queue"

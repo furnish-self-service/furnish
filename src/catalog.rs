@@ -1875,14 +1875,15 @@ impl App {
     pub(crate) fn health_check(&self) -> Result<Vec<crate::health::CheckEvent>> {
         let Some(values) = self.recorded_values() else { return Ok(vec![]) };
         if self.remote(&values) {
-            return crate::service::check_installed(&self.key());
+            let key = self.key();
+            return crate::service::check_installed(&key, crate::settings::auto_repair_allowed(&key));
         }
-        self.health_check_here()
+        self.health_check_here(true)
     }
 
     /// The service and local worker both reload the installation record and the trusted
     /// declaration under the same cross-process lock used by installation/removal.
-    pub(crate) fn health_check_here(&self) -> Result<Vec<crate::health::CheckEvent>> {
+    pub(crate) fn health_check_here(&self, allow_repair: bool) -> Result<Vec<crate::health::CheckEvent>> {
         let Some(_operation) = crate::health::try_operation_lock()? else { return Ok(vec![]) };
         let collection = self.collection_handle();
         let collection_lock = collection.lock()?;
@@ -1918,7 +1919,7 @@ impl App {
             return Ok(vec![]);
         }
         let doc = installed.doc_here(&values);
-        crate::health::run_app(&installed, &doc, &revision, &enabled)
+        crate::health::run_app(&installed, &doc, &revision, &enabled, allow_repair)
     }
 
     pub fn check(&self) -> Result<crate::engine::Check> {

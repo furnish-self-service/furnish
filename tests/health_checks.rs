@@ -80,8 +80,13 @@ fn repairs_only_the_declared_step_and_never_retries_a_persistent_failure() {
     assert_eq!(count(), 3);
     assert!(!marker.exists());
     assert_eq!(reports().last().unwrap()["outcome"], "repairFailed");
+    run(&["settings", "--no-auto-repair", "test/vpn"]);
     due(true);
-    run(&["health-check"]); // a separate process, still latched
+    run(&["health-check"]);
+    assert_eq!(count(), 3);
+    run(&["settings", "--auto-repair", "test/vpn"]);
+    due(true);
+    run(&["health-check"]); // a separate process, still latched even after toggling
     assert_eq!(count(), 3);
     fs::write(&marker, "").unwrap();
     due(true);
@@ -95,6 +100,34 @@ fn repairs_only_the_declared_step_and_never_retries_a_persistent_failure() {
     assert_eq!(count(), 4);
     assert!(marker.exists());
     assert_eq!(reports().len(), before);
+
+    // Both switches leave tests and reporting running, without consuming a repair attempt.
+    settings("all");
+    fs::remove_file(&marker).unwrap();
+    run(&["settings", "--no-auto-repair", "test/vpn"]);
+    due(true);
+    run(&["health-check"]);
+    assert_eq!(count(), 4);
+    assert_eq!(reports().last().unwrap()["outcome"], "failed");
+    let disabled_state: Value = serde_json::from_slice(&fs::read(&state_path).unwrap()).unwrap();
+    assert_eq!(disabled_state["lastRepair"], 0);
+    run(&["settings", "--disable-auto-repair", "true"]);
+    run(&["settings", "--auto-repair", "test/vpn"]);
+    due(false);
+    run(&["health-check"]);
+    assert_eq!(count(), 4, "global opt-out overrides the app setting");
+    assert_eq!(reports().last().unwrap()["outcome"], "failed");
+    run(&["settings", "--no-auto-repair", "test/vpn"]);
+    run(&["settings", "--disable-auto-repair", "false"]);
+    due(false);
+    run(&["health-check"]);
+    assert_eq!(count(), 4, "turning off the global opt-out preserves app exclusions");
+    run(&["settings", "--auto-repair", "test/vpn"]);
+    due(false);
+    run(&["health-check"]);
+    assert_eq!(count(), 5);
+    assert!(marker.exists());
+    assert_eq!(reports().last().unwrap()["outcome"], "repaired");
     run(&["uninstall", "test/vpn"]);
     assert!(!marker.exists(), "uninstall must remove the remaining resource");
     let records: Value = serde_json::from_slice(&fs::read(data.join("installed.json")).unwrap()).unwrap();
@@ -102,7 +135,7 @@ fn repairs_only_the_declared_step_and_never_retries_a_persistent_failure() {
     due(true);
     run(&["health-check"]);
     assert!(!marker.exists());
-    assert_eq!(count(), 4);
+    assert_eq!(count(), 5);
     // The same partial state without an installation record is not ours to remove.
     fs::write(&marker, "").unwrap();
     run(&["uninstall", "test/vpn"]);
