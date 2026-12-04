@@ -129,8 +129,15 @@ fn repairs_only_the_declared_step_and_never_retries_a_persistent_failure() {
     assert!(marker.exists());
     assert_eq!(reports().last().unwrap()["outcome"], "repaired");
     run(&["uninstall", "test/vpn"]);
+    assert!(!marker.exists(), "uninstall must remove the remaining resource");
+    let records: Value = serde_json::from_slice(&fs::read(data.join("installed.json")).unwrap()).unwrap();
+    assert!(records.get("test/vpn").is_none(), "uninstall must clear the installation record");
     due(true);
     run(&["health-check"]);
     assert!(!marker.exists());
     assert_eq!(count(), 5);
+    // The same partial state without an installation record is not ours to remove.
+    fs::write(&marker, "").unwrap();
+    run(&["uninstall", "test/vpn"]);
+    assert!(marker.exists());
 }
