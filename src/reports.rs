@@ -49,10 +49,10 @@ impl std::fmt::Display for Level {
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
-    /// install, update, uninstall, reinstall, fallback, collectionUpdate, inventory or requirement.
+    /// install, update, uninstall, reinstall, fallback, collectionUpdate, inventory, requirement or check.
     pub event: &'static str,
     /// succeeded, failed or cancelled; `reported` for inventory; notAcceptable, noneOffered,
-    /// unknown or acceptable for requirement (see [`requirement`]).
+    /// unknown or acceptable for requirement; failed, repaired or repairFailed for check.
     pub outcome: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
@@ -61,7 +61,10 @@ pub struct Event {
     /// The collection's commit the app was installed from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
-    /// user, update (automatic updates), autoInstall (the organization's first-start apps).
+    /// The resource name of a health check, not an executable or its output.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// user, update (automatic updates), autoInstall (the organization's first-start apps), check.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trigger: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -171,15 +174,19 @@ pub fn record(event: Event) {
     queue(event);
 }
 
-/// Queue an event if the setting `reporting` asks for it; whether it was queued.
-fn queue(event: Event) -> bool {
-    let important = event.outcome == "failed" || event.event == "fallback" || event.event == "requirement";
-    let wanted = match level() {
+fn wanted(level: Level, event: &Event) -> bool {
+    let important = event.outcome == "failed" || event.event == "fallback" || event.event == "requirement"
+        || (event.event == "check" && event.outcome == "repairFailed");
+    match level {
         Level::Off => false,
         Level::Errors => important,
         Level::All => true,
-    };
-    if !wanted || IN_SERVICE.load(Ordering::Relaxed) {
+    }
+}
+
+/// Queue an event if the setting `reporting` asks for it; whether it was queued.
+fn queue(event: Event) -> bool {
+    if !wanted(level(), &event) || IN_SERVICE.load(Ordering::Relaxed) {
         return false;
     }
     match append(&event) {
@@ -267,7 +274,17 @@ fn requirement_in(state: &Path, app: &str, collection: &str, now: Option<Unmet>,
     }
 }
 
+// All append, trim and consume operations share this cross-process lock. Do not hold it
+// across a network request. In particular the periodic worker must not lose CLI reports.
+fn queue_lock() -> Result<fs::File> {
+    private_dir()?;
+    let file = crate::auth::open_private(&dir().join("queue.lock"), false)?;
+    file.lock()?;
+    Ok(file)
+}
+
 fn append(event: &Event) -> Result<()> {
+    let _queue = queue_lock()?;
     let settings = crate::settings::load();
     let report = Report {
         time: rfc3339(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)),
@@ -278,17 +295,13 @@ fn append(event: &Event) -> Result<()> {
         furnish: version(),
         event: &Event { error: event.error.as_deref().map(redact), ..event.clone() },
     };
-    private_dir()?;
-    // One appends (and trims) at a time; concurrent status checks report requirements.
-    static QUEUE: Mutex<()> = Mutex::new(());
-    let _one = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     let path = queue_path();
     let mut file = crate::auth::open_private(&path, true)?;
     writeln!(file, "{}", serde_json::to_string(&report)?)?;
     if file.metadata()?.len() > MAX_QUEUE {
         let text = fs::read_to_string(&path)?;
-        let keep = &text[text.len() / 2..];
-        let keep = keep.find('\n').map_or("", |i| &keep[i + 1..]);
+        let half = text.len() / 2;
+        let keep = text.as_bytes()[half..].iter().position(|b| *b == b'\n').map_or("", |i| &text[half + i + 1..]);
         crate::auth::write_private(&path, keep.as_bytes())?;
     }
     Ok(())
@@ -408,7 +421,11 @@ pub fn send() {
         return;
     }
     loop {
-        let Ok(text) = fs::read_to_string(queue_path()) else { return };
+        let text = {
+            let Ok(_queue) = queue_lock() else { return };
+            let Ok(text) = fs::read_to_string(queue_path()) else { return };
+            text
+        };
         let batch = first_batch(&text);
         if batch.is_empty() {
             return;
@@ -436,7 +453,8 @@ pub fn send() {
         }
         let _ = fs::remove_file(dir().join("retry-at"));
         // Drop what was sent (reports about no endpoint's collections go nowhere); reports queued
-        // meanwhile stay.
+        // meanwhile stay. Serialize the read and rewrite with other processes' appends.
+        let Ok(_queue) = queue_lock() else { return };
         let Ok(now) = fs::read_to_string(queue_path()) else { return };
         if let Some(rest) = now.strip_prefix(batch)
             && crate::auth::write_private(&queue_path(), rest.as_bytes()).is_err()
@@ -522,6 +540,7 @@ const ATTRIBUTES: &[(&str, &str)] = &[
     ("app", "furnish.app"),
     ("collection", "furnish.collection"),
     ("version", "furnish.collection.commit"),
+    ("step", "furnish.step"),
     ("trigger", "furnish.trigger"),
     ("error", "error.message"),
     ("durationMs", "furnish.duration_ms"),
@@ -574,7 +593,7 @@ fn otlp_resource(report: &serde_json::Value) -> serde_json::Value {
 fn otlp_record(report: &serde_json::Value) -> serde_json::Value {
     let text = |key: &str| report[key].as_str().unwrap_or_default();
     let (number, severity) = match (text("event"), text("outcome")) {
-        (_, "failed") | ("requirement", "noneOffered") => (17, "ERROR"),
+        (_, "failed") | ("requirement", "noneOffered") | ("check", "repairFailed") => (17, "ERROR"),
         ("fallback", _) | ("requirement", "notAcceptable" | "unknown") => (13, "WARN"),
         _ => (9, "INFO"),
     };
@@ -737,6 +756,19 @@ fn parse_rfc3339(text: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_check_reports_obey_policy_and_use_existing_otlp_attributes() {
+        for (outcome, error) in [("failed", true), ("repairFailed", true), ("repaired", false)] {
+            let event = Event { event: "check", outcome, step: Some("vpn".into()), ..Default::default() };
+            assert!(!wanted(Level::Off, &event));
+            assert_eq!(wanted(Level::Errors, &event), error);
+            assert!(wanted(Level::All, &event));
+            let record = otlp_record(&serde_json::to_value(event).unwrap());
+            assert_eq!(record["severityNumber"], if error { 17 } else { 9 });
+            assert!(record["attributes"].as_array().unwrap().iter().any(|a| a["key"] == "furnish.step" && a["value"]["stringValue"] == "vpn"));
+        }
+    }
 
     #[test]
     fn formats_utc_times() {
