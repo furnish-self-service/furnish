@@ -16,6 +16,8 @@
 //!   `io.github.furnish.install` (by default an administrator password). Updating the preset
 //!   collections is open to every local user; only authorized callers see why it failed (the
 //!   details go to the service's log).
+//! - Local callers may also request due health checks of installed preset apps. The verified
+//!   app declaration is the authorization; the caller cannot supply values or code.
 //! - Connections are limited in number and time: a request must arrive within `IO_TIMEOUT`, and a
 //!   client that doesn't read its answers loses them instead of holding up the operation.
 
@@ -65,6 +67,8 @@ pub enum Request {
         #[serde(default)]
         install_into: Option<String>,
     },
+    /// Run only the due health checks of an already-installed, managed app. No caller values.
+    CheckInstalled { app: String },
     /// Only this Furnish/NixOS step of a preset per-user app needs a system rebuild.
     NixosStep { step: crate::nixos_apps::ServiceStep, install_into: Option<String> },
     Uninstall { app: String },
@@ -103,6 +107,7 @@ enum Reply {
     Progress(Progress),
     Log { level: String, message: String },
     Updated { old: String, new: String },
+    Checked(Vec<crate::health::CheckEvent>),
     CollectionPreview(crate::catalog::CollectionPreview),
     Problems(Vec<String>),
     Versions(Vec<crate::catalog::Version>),
@@ -129,6 +134,13 @@ pub fn run(request: &Request, mut report: impl FnMut(Progress)) -> Result<()> {
     match call(request, &mut report)? {
         Reply::Done => Ok(()),
         other => bail!("unexpected answer from the furnish service: {other:?}"),
+    }
+}
+
+pub(crate) fn check_installed(app: &str) -> Result<Vec<crate::health::CheckEvent>> {
+    match call(&Request::CheckInstalled { app: app.into() }, &mut |_| {})? {
+        Reply::Checked(events) => Ok(events),
+        other => bail!("unexpected health check answer from the furnish service: {other:?}"),
     }
 }
 
@@ -496,6 +508,21 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
                 }
             };
         }
+        Request::CheckInstalled { app: key } => {
+            // Admin opt-in in the service's own verified checkout authorizes this periodic
+            // operation, not the caller. No option values, script, interval, requester or
+            // elevation prompt can be supplied. Only safe structured outcomes go back.
+            #[cfg(unix)]
+            anyhow::ensure!(caller.is_some(), "can't identify the health check caller");
+            let Ok(_running) = RUNNING.try_lock() else { return Ok(Reply::Checked(vec![])) };
+            return match app(&key).and_then(|app| app.health_check_here()) {
+                Ok(events) => Ok(Reply::Checked(events)),
+                Err(err) => {
+                    eprintln!("warning: health check {key}: {err:#}");
+                    bail!(HIDDEN.replace("{what}", "check an installed app"))
+                }
+            };
+        }
         _ => authorize(true)?,
     }
     match request {
@@ -527,6 +554,7 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
             Ok(Reply::Done)
         }
         Request::Update { .. }
+        | Request::CheckInstalled { .. }
         | Request::PreviewCollection { .. }
         | Request::ApplyReviewed { .. }
         | Request::EnsurePresets { .. }

@@ -1026,6 +1026,47 @@ pub fn plan(doc: &Value, uninstall: bool) -> Result<Vec<Step>> {
     preview_steps(&step_docs(doc, uninstall)?, uninstall, !uninstall)
 }
 
+/// A health test's execution result, not an app's aggregate installation status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HealthResult { Skipped, Healthy, Drift, TestError, Repaired, RepairFailed }
+
+/// Test and possibly repair just the named, opted-in resource. Keep ENGINE locked across
+/// test, the durable reservation, set and the verification test. Never invoke run() here:
+/// that would acquire ENGINE again and run the entire app's install lifecycle.
+pub(crate) fn health_step(doc: &Value, name: &str, reserve: &mut dyn FnMut() -> Result<bool>) -> Result<HealthResult> {
+    let _guard = exclusive();
+    let _working = crate::load::activity();
+    ABORT.store(false, Ordering::SeqCst);
+    if let Some(file) = STOP_FILE.get() { let _ = fs::remove_file(file); }
+    let Some(step) = step_docs(doc, false)?.into_iter().find(|s| s["resources"][0]["name"].as_str() == Some(name)) else {
+        return Ok(HealthResult::Skipped);
+    };
+    let Some(step) = applicable(&step) else { return Ok(HealthResult::Skipped) };
+    let resource = &step["resources"][0];
+    anyhow::ensure!(resource["type"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("Furnish/Command")), "not a health-check resource");
+    let states = match test(&step) {
+        Ok(states) => states,
+        Err(_) => return Ok(HealthResult::TestError),
+    };
+    let [state] = states.as_slice() else { return Ok(if states.is_empty() { HealthResult::Skipped } else { HealthResult::TestError }) };
+    if state.name != name || !state.kind.eq_ignore_ascii_case("Furnish/Command") { return Ok(HealthResult::TestError) }
+    if state.installed_as_required() { return Ok(HealthResult::Healthy) }
+    if ABORT.load(Ordering::SeqCst) || !reserve()? { return Ok(HealthResult::Drift) }
+    // The native command set already checks before running and verifies after the change.
+    // A DSC invocation error or a reported command failure is never a successful repair.
+    let result = configurator(&step).and_then(|mut c| Ok(c.invoke_set(false)?));
+    let Ok(result) = result else { return Ok(HealthResult::RepairFailed) };
+    match result.results.first().map(|r| &r.result) {
+        Some(SetResult::Resource(r)) if failed_command(&r.before_state, &r.after_state).is_none() => {}
+        _ => return Ok(HealthResult::RepairFailed),
+    }
+    if ABORT.load(Ordering::SeqCst) { return Ok(HealthResult::RepairFailed) }
+    match test(&step) {
+        Ok(states) if matches!(states.as_slice(), [s] if s.name == name && s.installed_as_required()) => Ok(HealthResult::Repaired),
+        _ => Ok(HealthResult::RepairFailed),
+    }
+}
+
 /// Install (or uninstall) one resource at a time, reporting each step as it starts and ends.
 /// furnish orchestrates the steps itself because DSC only reports per-resource progress on stderr.
 /// Fails with [`Cancelled`] if the user aborted, force-stopped or refused the password dialog.
