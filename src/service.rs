@@ -446,6 +446,9 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
     type Work<'a> = &'a dyn Fn(&mut dyn FnMut(Progress)) -> Result<()>;
     let operation = |work: Work, install_into: Option<&str>| -> Result<Reply> {
         let _one_at_a_time = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        // An external activation may have replaced the allowed group while
+        // this request waited for a running operation to finish.
+        authorize(true)?;
         *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(out.clone());
         set_requester(caller);
         set_install_into(install_into);
@@ -529,7 +532,8 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
                 }
             };
         }
-        _ => authorize(true)?,
+        Request::Stop { .. } => authorize(true)?,
+        _ => {} // Mutations authorize under RUNNING.
     }
     match request {
         // Metadata and parameter defaults can depend on the caller's Home Manager setup.
