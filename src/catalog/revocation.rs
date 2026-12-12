@@ -82,9 +82,15 @@ fn digest(dir: &Path) -> Result<String> {
 }
 
 fn receipt(key: &str) -> Result<Receipt> {
-    Ok(serde_json::from_slice(&fs::read(
-        directory(&data_dir(), key).join("receipt.json"),
-    )?)?)
+    let record: Receipt =
+        serde_json::from_slice(&fs::read(directory(&data_dir(), key).join("receipt.json"))?)?;
+    let installed = versions::get(&data_dir(), key);
+    ensure!(
+        installed.good.as_ref() == Some(&record.revision)
+            && installed.removal_snapshot.as_ref() == Some(&record.snapshot),
+        "stale removal receipt"
+    );
+    Ok(record)
 }
 
 /// Script resources are normally restricted to preset checkouts and held
@@ -132,7 +138,8 @@ impl App {
     /// Bind ownership to the resolved target, not just the step name. Collection
     /// inputs move between the checkout, held versions and private snapshots.
     fn resource_presence(&self, doc: &Value) -> Result<BTreeMap<String, bool>> {
-        let root = super::plain_path(self.collection_dir.canonicalize()?);
+        let dir = self.held_dir.as_ref().unwrap_or(&self.collection_dir);
+        let root = super::plain_path(dir.canonicalize()?);
         let mut resources = BTreeMap::new();
         for state in engine::resource_presence(doc)? {
             let mut props = state.desired;
@@ -175,10 +182,7 @@ impl App {
         let key = self.key();
         let previous = if options::installed_with(&data_dir(), &key).is_some() {
             let r = receipt(&key).ok()?;
-            if r.service != service::in_service()
-                || r.scope != self.package_scope
-                || Some(r.revision) != versions::get(&data_dir(), &key).good
-            {
+            if r.service != service::in_service() || r.scope != self.package_scope {
                 return None;
             }
             r.resources
@@ -200,23 +204,28 @@ impl App {
         revision: &str,
         values: &Map<String, Value>,
         owned: Option<BTreeSet<String>>,
-    ) -> Result<()> {
+    ) -> Option<String> {
         if !self.managed {
-            return Ok(());
+            return None;
         }
-        let Some(resources) = owned else {
-            // Do not retain an earlier authorization, even on a same-revision
-            // reinstall with different parameters or host conditions.
-            return forget(&self.key());
-        };
-        if let Err(e) = self.snapshot(revision, values, resources) {
-            forget(&self.key())?;
+        if let Some(resources) = owned {
+            match self.snapshot(revision, values, resources) {
+                Ok(snapshot) => return Some(snapshot),
+                Err(e) => eprintln!(
+                    "warning: {} cannot be automatically removed: {e:#}",
+                    self.key()
+                ),
+            }
+        }
+        // The successful install is recorded without a snapshot even when
+        // cleanup fails. A leftover receipt cannot authorize this installation.
+        if let Err(e) = forget(&self.key()) {
             eprintln!(
-                "warning: {} cannot be automatically removed: {e:#}",
+                "warning: {} could not clear removal snapshot: {e:#}",
                 self.key()
             );
         }
-        Ok(())
+        None
     }
 
     fn snapshot(
@@ -224,7 +233,7 @@ impl App {
         revision: &str,
         values: &Map<String, Value>,
         resources: BTreeSet<String>,
-    ) -> Result<()> {
+    ) -> Result<String> {
         let key = self.key();
         let dir = directory(&data_dir(), &key);
         let collection = self.collection_handle();
@@ -262,7 +271,7 @@ impl App {
             }
         }
         let _ = fs::remove_file(dir.join("status.json"));
-        Ok(())
+        Ok(record.snapshot)
     }
 }
 
@@ -310,9 +319,8 @@ fn remove(key: &str, values: &Map<String, Value>, dir: &Path) -> Result<()> {
     super::check_name(id)?;
     let r = receipt(key).context("no trusted removal receipt")?;
     ensure!(
-        r.service == service::in_service()
-            && versions::get(&data_dir(), key).good.as_ref() == Some(&r.revision),
-        "wrong owner or revision"
+        r.service == service::in_service(),
+        "wrong installation owner"
     );
     ensure!(
         r.scope == crate::package_receipts::scope(name, true),

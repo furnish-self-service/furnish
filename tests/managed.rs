@@ -348,3 +348,83 @@ fn updates_only_inherit_ownership_of_unchanged_resources() {
         }
     }
 }
+
+#[test]
+fn reinstalling_a_held_app_keeps_ownership_of_its_bundled_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut policy = setup(root);
+    fs::write(root.join("policy"), policy.to_string()).unwrap();
+    let repo = root.join("git");
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&repo)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.org",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let target = root.join("prefs");
+    for source in ["old", "new"] {
+        fs::write(repo.join(source), source).unwrap();
+        let doc = json!({"metadata":{"furnish":{"perUser":true}},
+        "resources":[{"name":"prefs","type":"Furnish/File","properties":{"source":source,"path":target}}]});
+        fs::write(repo.join("apps/vpn.dsc.yaml"), doc.to_string()).unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", source]);
+    }
+    let old = git(&["rev-parse", "HEAD~1"]);
+    let invoke = |args: &[&str]| run(root, "alice", args, true);
+    invoke(&["install", "vpn", "--version", &old]);
+    assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+    fs::remove_file(&target).unwrap();
+    invoke(&["install", "vpn"]);
+    assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+    policy["revokedApps"] = json!({"org/vpn": "retired"});
+    fs::write(root.join("policy"), policy.to_string()).unwrap();
+    let status = invoke(&["health-check"]);
+    assert!(status.contains("removed"), "{status}");
+    assert!(!target.exists());
+}
+
+#[test]
+fn inaccessible_receipt_does_not_fail_install_or_reauthorize_old_snapshot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut policy = setup(root);
+    fs::write(root.join("policy"), policy.to_string()).unwrap();
+    let invoke = |args: &[&str]| run(root, "alice", args, true);
+    invoke(&["install", "vpn"]);
+    let receipts = root.join("alice/managed-apps");
+    let saved = root.join("saved");
+    fs::rename(&receipts, &saved).unwrap();
+    // Force ENOTDIR even when the tests run as root.
+    fs::write(&receipts, "unavailable").unwrap();
+    fs::remove_file(root.join("vpn")).unwrap();
+    invoke(&["install", "vpn"]);
+    assert!(root.join("vpn").exists());
+    let record: Value =
+        serde_json::from_slice(&fs::read(root.join("alice/versions.json")).unwrap()).unwrap();
+    assert!(record["org/vpn"]["good"].is_string());
+    assert!(record["org/vpn"]["failed"].is_null());
+    fs::remove_file(&receipts).unwrap();
+    fs::rename(&saved, &receipts).unwrap();
+    policy["revokedApps"] = json!({"org/vpn": "retired"});
+    fs::write(root.join("policy"), policy.to_string()).unwrap();
+    let status = invoke(&["health-check"]);
+    assert!(status.contains("removal blocked"), "{status}");
+    assert!(root.join("vpn").exists());
+}

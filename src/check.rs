@@ -540,6 +540,7 @@ mod tests {
             collection_dir: PathBuf::new(),
             managed: false,
             doc: Value::Null,
+            held_dir: None,
             held: None,
         }
     }
