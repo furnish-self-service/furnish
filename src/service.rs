@@ -117,6 +117,7 @@ enum Reply {
     Revoked(Vec<crate::catalog::revocation::Event>),
     CollectionPreview(crate::catalog::CollectionPreview),
     Problems(Vec<String>),
+    PresetSetupDenied,
     Versions(Vec<crate::catalog::Version>),
     Done,
     WaitingForClose(Vec<String>),
@@ -193,6 +194,7 @@ pub fn versions(app: &str) -> Result<Vec<crate::catalog::Version>> {
 pub fn ensure_presets() -> Result<Vec<String>> {
     match call(&Request::EnsurePresets { headers: preset_headers() }, &mut |_| {})? {
         Reply::Problems(p) => Ok(p),
+        Reply::PresetSetupDenied => Err(Refused.into()),
         other => bail!("unexpected answer from the furnish service: {other:?}"),
     }
 }
@@ -481,10 +483,11 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
         })
     };
     match request {
-        Request::EnsurePresets { headers } => {
-            authorize(false)?;
-            Ok(Reply::Problems(crate::auth::with_headers(headers, crate::catalog::ensure_presets)))
-        }
+        Request::EnsurePresets { headers } => match authorize(false) {
+            Ok(()) => Ok(Reply::Problems(crate::auth::with_headers(headers, crate::catalog::ensure_presets))),
+            Err(err) if err.is::<Refused>() => Ok(Reply::PresetSetupDenied),
+            Err(err) => Err(err),
+        },
         Request::PreviewCollection { collection, headers } => {
             collection_request(&collection, headers, &|c| c.preview_update(None).map(Reply::CollectionPreview))
         }
@@ -557,7 +560,18 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
     }
 }
 
-const REFUSED: &str = "you aren't allowed to perform this operation with the furnish service on this computer; ask your administrator";
+/// Only an authorization denial may be ignored during automatic preset setup.
+#[derive(Debug)]
+pub(crate) struct Refused;
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("you aren't allowed to perform this operation with the furnish service on this computer; ask your administrator")
+    }
+}
+
+impl std::error::Error for Refused {}
+
 /// What callers who may not install learn about a failure.
 const HIDDEN: &str = "the furnish service couldn't {what}; your administrator finds the details in its log";
 
@@ -683,7 +697,7 @@ fn authorize(peer: &Peer, _interactive: bool) -> Result<()> {
     if peer.uid == 0 || in_allowed_group(peer.uid)? {
         return Ok(());
     }
-    bail!(REFUSED)
+    bail!(Refused)
 }
 
 #[cfg(target_os = "linux")]
@@ -722,7 +736,7 @@ fn authorize(peer: &Peer, interactive: bool) -> Result<()> {
         .status()
         .is_ok_and(|s| s.success());
     if !allowed {
-        bail!(REFUSED);
+        bail!(Refused);
     }
     Ok(())
 }

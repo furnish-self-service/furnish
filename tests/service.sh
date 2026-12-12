@@ -373,7 +373,13 @@ refused() {
     reply=$(raw "$1" bob)
     echo "$reply" | grep -q "aren't allowed" || fail "expected authorization failure for $1, got $reply"
 }
-refused '{"ensurePresets":{"headers":{}}}'
+# A missing preset must not generate a recurring warning or be cloned on Bob's behalf.
+mv /var/lib/furnish/collections/org /var/lib/furnish/saved-org
+raw '{"ensurePresets":{"headers":{}}}' bob | grep -qx '"presetSetupDenied"' || fail "preset setup wasn't refused"
+as bob furnish list >/dev/null 2>/tmp/bob-list.err || fail "bob could not list apps"
+[ ! -s /tmp/bob-list.err ] || { cat /tmp/bob-list.err; fail "automatic setup warned on refusal"; }
+[ ! -e /var/lib/furnish/collections/org ] || fail "bob could set up the shared checkout"
+mv /var/lib/furnish/saved-org /var/lib/furnish/collections/org
 refused '{"versions":{"app":"org/hyperfine"}}'
 refused '{"previewCollection":{"collection":"org"}}'
 refused '{"update":{"collection":"org"}}'

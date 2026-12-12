@@ -391,7 +391,7 @@ fn authorize(pipe: HANDLE) -> Result<()> {
     // SAFETY: token came from OpenThreadToken.
     unsafe { CloseHandle(token) };
     if !allowed {
-        bail!(super::REFUSED);
+        bail!(super::Refused);
     }
     Ok(())
 }

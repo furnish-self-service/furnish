@@ -523,7 +523,13 @@ pub fn ensure_presets() -> Vec<String> {
         if presets.iter().all(|p| is_preset(&presets, &p.name, &preset_dir().join(&p.name))) {
             return problems;
         }
-        problems.extend(crate::service::ensure_presets().unwrap_or_else(|err| vec![format!("{err:#}")]));
+        // This runs on startup and before ordinary commands. An explicit endpoint
+        // addition still reports the refusal to the user in add_endpoint.
+        match crate::service::ensure_presets() {
+            Ok(messages) => problems.extend(messages),
+            Err(err) if err.is::<crate::service::Refused>() => {}
+            Err(err) => problems.push(format!("{err:#}")),
+        }
         return problems;
     }
     for preset in &presets {
