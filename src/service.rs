@@ -11,13 +11,11 @@
 //!   apps from its own clones of the preset collections, in its data directory (`system_dir`),
 //!   which users can read but not change; with `trustedKeys`, only signed commits.
 //! - Option values are checked against the app's declarations and the policy (`options::accept`).
-//! - Installing, uninstalling and stopping need authorization: root/SYSTEM (or, on Windows, an
-//!   elevated administrator), a member of the policy's `allowedGroup`, or (Linux) what polkit allows for
-//!   `io.github.furnish.install` (by default an administrator password). Updating the preset
-//!   collections is open to every local user; only authorized callers see why it failed (the
-//!   details go to the service's log).
-//! - Local callers may also request due health checks of installed preset apps. The verified
-//!   app declaration is the authorization; the caller cannot supply values or code.
+//! - Installing, uninstalling, stopping and accessing the service's catalog require root/SYSTEM,
+//!   an elevated Windows administrator, membership in the policy's allowedGroup, or Linux polkit
+//!   authorization for io.github.furnish.install. Catalog requests never prompt for elevation.
+//! - Local callers may trigger due health checks and revocations. The verified app declaration
+//!   or machine policy authorizes these operations. The caller cannot supply values or code.
 //! - Connections are limited in number and time: a request must arrive within `IO_TIMEOUT`, and a
 //!   client that doesn't read its answers loses them instead of holding up the operation.
 
@@ -468,70 +466,50 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
         *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
         result.map(|()| Reply::Done)
     };
-    // Every user may set up and update the preset collections (the app of each user does), but
-    // only those allowed to install see why it failed; the details go to the service's log.
-    let trusted = || authorize(false).is_ok();
     let updated = |(old, new)| Reply::Updated { old, new };
-    let collection_request = |name: &str, headers, verb: &str, action: &dyn Fn(&crate::catalog::Collection) -> Result<Reply>| {
+    let collection_request = |name: &str, headers, action: &dyn Fn(&crate::catalog::Collection) -> Result<Reply>| {
+        // Catalog refreshes can run in the background. Require authorization before
+        // lookup, credential use or network access, without opening a polkit prompt.
+        authorize(false)?;
         let collection = crate::catalog::get(name)?;
         if !collection.managed {
             bail!("'{name}' isn't a collection your organization provides");
         }
-        match crate::auth::with_headers(headers, || {
+        crate::auth::with_headers(headers, || {
             crate::endpoint::refresh_managed_source(name)?;
             action(&collection)
-        }) {
-            Err(err) if !trusted() => {
-                eprintln!("warning: {verb} {name}: {err:#}");
-                bail!(HIDDEN.replace("{what}", &format!("{verb} '{name}'")))
-            }
-            result => result,
-        }
+        })
     };
     match request {
-        // Fetching with the user's sign-in: the service only ever installs what it fetched.
         Request::EnsurePresets { headers } => {
-            let problems = crate::auth::with_headers(headers, crate::catalog::ensure_presets);
-            if problems.is_empty() || trusted() {
-                return Ok(Reply::Problems(problems));
-            }
-            for problem in &problems {
-                eprintln!("warning: {problem}");
-            }
-            return Ok(Reply::Problems(vec![HIDDEN.replace("{what}", "set up your organization's collections")]));
+            authorize(false)?;
+            Ok(Reply::Problems(crate::auth::with_headers(headers, crate::catalog::ensure_presets)))
         }
         Request::PreviewCollection { collection, headers } => {
-            return collection_request(&collection, headers, "preview", &|c| c.preview_update(None).map(Reply::CollectionPreview));
+            collection_request(&collection, headers, &|c| c.preview_update(None).map(Reply::CollectionPreview))
         }
         Request::ApplyReviewed { collection, headers, reviewed } => {
-            return collection_request(&collection, headers, "update", &|c| c.update_reviewed(Some(&reviewed)).map(updated));
+            collection_request(&collection, headers, &|c| c.update_reviewed(Some(&reviewed)).map(updated))
         }
         Request::Update { collection, headers } => {
-            return collection_request(&collection, headers, "update", &|c| c.update().map(updated));
+            collection_request(&collection, headers, &|c| c.update().map(updated))
         }
         Request::Restart => {
             if !cfg!(target_os = "linux") || caller != Some(0) {
                 bail!("only root may restart the furnish service (on Linux)");
             }
             RESTART.store(true, Ordering::SeqCst);
-            return Ok(Reply::Done);
+            Ok(Reply::Done)
         }
-        // Reading, like updating: every user may see which versions there are.
         Request::Versions { app: key } => {
-            return match app(&key).and_then(|app| app.versions()) {
-                Ok(versions) => Ok(Reply::Versions(versions)),
-                Err(err) if trusted() => Err(err),
-                Err(err) => {
-                    eprintln!("warning: versions of {key}: {err:#}");
-                    bail!(HIDDEN.replace("{what}", &format!("list the versions of '{key}'")))
-                }
-            };
+            authorize(false)?;
+            app(&key)?.versions().map(Reply::Versions)
         }
         Request::Revoke => {
             #[cfg(unix)]
             anyhow::ensure!(caller.is_some(), "can't identify the caller");
             let Ok(_running) = RUNNING.try_lock() else { return Ok(Reply::Revoked(vec![])) };
-            return crate::catalog::revocation::reconcile_here().map(Reply::Revoked);
+            crate::catalog::revocation::reconcile_here().map(Reply::Revoked)
         }
         Request::CheckInstalled { app: key, allow_repair } => {
             // Admin opt-in in the service's own verified checkout authorizes this periodic
@@ -540,18 +518,14 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
             #[cfg(unix)]
             anyhow::ensure!(caller.is_some(), "can't identify the health check caller");
             let Ok(_running) = RUNNING.try_lock() else { return Ok(Reply::Checked(vec![])) };
-            return match app(&key).and_then(|app| app.health_check_here(allow_repair)) {
+            match app(&key).and_then(|app| app.health_check_here(allow_repair)) {
                 Ok(events) => Ok(Reply::Checked(events)),
                 Err(err) => {
                     eprintln!("warning: health check {key}: {err:#}");
                     bail!(HIDDEN.replace("{what}", "check an installed app"))
                 }
-            };
+            }
         }
-        Request::Stop { .. } => authorize(true)?,
-        _ => {} // Mutations authorize under RUNNING.
-    }
-    match request {
         // Metadata and parameter defaults can depend on the caller's Home Manager setup.
         // Resolve them with that caller selected, under the same lock as the install.
         Request::Install { app: key, values, which, install_into } => operation(&|report| {
@@ -576,21 +550,14 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
             app.reinstall_with(&values, report)
         }, install_into.as_deref()),
         Request::Stop { force } => {
+            authorize(true)?;
             if force { engine::force_stop() } else { engine::abort() }
             Ok(Reply::Done)
         }
-        Request::Update { .. }
-        | Request::Revoke
-        | Request::CheckInstalled { .. }
-        | Request::PreviewCollection { .. }
-        | Request::ApplyReviewed { .. }
-        | Request::EnsurePresets { .. }
-        | Request::Versions { .. }
-        | Request::Restart => unreachable!("answered above"),
     }
 }
 
-const REFUSED: &str = "you aren't allowed to install your organization's apps on this computer; ask your administrator";
+const REFUSED: &str = "you aren't allowed to perform this operation with the furnish service on this computer; ask your administrator";
 /// What callers who may not install learn about a failure.
 const HIDDEN: &str = "the furnish service couldn't {what}; your administrator finds the details in its log";
 
@@ -813,6 +780,27 @@ mod tests {
         let input = Deadline { inner: Trickle, until: Instant::now() + Duration::from_millis(100), set: |_, _| Ok(()) };
         let err = BufReader::new(input).read_line(&mut String::new()).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn catalog_requests_require_authorization_before_lookup_or_fetch_without_prompting() {
+        let out: Out = Arc::new(Mutex::new(None));
+        let denied = |interactive: bool| {
+            assert!(!interactive, "background catalog requests must not prompt");
+            bail!("catalog access denied")
+        };
+        let collection = "missing";
+        let reviewed = crate::catalog::ReviewedRevisions { current: "old".into(), candidate: "new".into() };
+        for request in [
+            Request::EnsurePresets { headers: BTreeMap::new() },
+            Request::PreviewCollection { collection: collection.into(), headers: BTreeMap::new() },
+            Request::ApplyReviewed { collection: collection.into(), headers: BTreeMap::new(), reviewed },
+            Request::Update { collection: collection.into(), headers: BTreeMap::new() },
+            Request::Versions { app: "missing/app".into() },
+        ] {
+            let err = answer(request, &out, Some(1000), &denied).unwrap_err();
+            assert_eq!(err.to_string(), "catalog access denied");
+        }
     }
 
     #[test]

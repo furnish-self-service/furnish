@@ -267,8 +267,8 @@ echo "$out" | grep -q "aren't allowed" || fail "unexpected refusal: $out"
 [ -f /var/fake-pkgs/hyperfine ] || fail "removed anyway"
 
 echo "== requests can't smuggle in options or apps from elsewhere"
-raw() {  # send one raw request as alice, print the last answer line
-    as alice perl -MIO::Socket::UNIX -e '
+raw() {  # send one raw request as the given user (default alice), print the last answer line
+    as "${2:-alice}" perl -MIO::Socket::UNIX -e '
         my $s = IO::Socket::UNIX->new(Peer => "/run/furnish.sock") or die "connect: $!";
         print $s "$ARGV[0]\n"; my $last; $last = $_ while <$s>; print $last' "$1"
 }
@@ -363,18 +363,22 @@ echo "# unsigned" >> /srv/org/apps/hyperfine.dsc.yaml
 git -C /srv/org commit -q -a --no-gpg-sign -m unsigned
 if out=$(as alice furnish collection update org --dry-run 2>&1); then fail "preview accepted an unsigned commit"; fi
 echo "$out" | grep -q "isn't signed" || fail "unexpected preview error: $out"
-if out=$(as bob furnish collection update org --dry-run 2>&1); then fail "preview accepted an unsigned commit for bob"; fi
-echo "$out" | grep -q "details in its log" || fail "unexpected preview error for bob: $out"
 if out=$(as alice furnish collection update org 2>&1); then fail "unsigned commit accepted"; fi
 echo "$out" | grep -q "isn't signed" || fail "unexpected error: $out"
-echo "== users who may not install don't see why an update failed; the service's log does"
-if out=$(as bob furnish collection update org 2>&1); then fail "unsigned commit accepted for bob"; fi
-echo "$out" | grep -q "details in its log" || fail "unexpected error for bob: $out"
-if echo "$out" | grep -q "isn't signed"; then fail "bob sees the details: $out"; fi
-grep -q "isn't signed" /tmp/service.log || fail "details not in the service's log"
 [ "$(git -C /var/lib/furnish/collections/org rev-parse HEAD)" = "$old" ] || fail "moved to the unsigned commit"
 git -C /srv/org commit -q --amend -S -m signed
 candidate=$(git -C /srv/org rev-parse HEAD)
+echo "== unauthorized callers cannot fetch or apply even a valid signed update"
+refused() {
+    reply=$(raw "$1" bob)
+    echo "$reply" | grep -q "aren't allowed" || fail "expected authorization failure for $1, got $reply"
+}
+refused '{"ensurePresets":{"headers":{}}}'
+refused '{"versions":{"app":"org/hyperfine"}}'
+refused '{"previewCollection":{"collection":"org"}}'
+refused '{"update":{"collection":"org"}}'
+refused "{\"applyReviewed\":{\"collection\":\"org\",\"reviewed\":{\"current\":\"$old\",\"candidate\":\"$candidate\"}}}"
+[ "$(git -C /var/lib/furnish/collections/org rev-parse HEAD)" = "$old" ] || fail "bob advanced the service checkout"
 out=$(as alice furnish collection update org --dry-run) || fail "preview refused the signed commit"
 echo "$out" | grep -q "hyperfine: changed · recorded as installed" || fail "preview missed the service installation: $out"
 [ "$(git -C /var/lib/furnish/collections/org rev-parse HEAD)" = "$old" ] || fail "preview adopted the signed commit"
