@@ -445,6 +445,8 @@
           furnish = self;
           module = offlineModule apps;
         };
+        # NixOS VM: an external deployment activates and rolls back a system during service use.
+        nixos-managed = import ./tests/nixos-managed.nix { inherit pkgs; furnish = self; };
         # NixOS VM: switching to the system it built doesn't stop the furnish service midway.
         nixos-switch = import ./tests/nixos-switch.nix {
           inherit pkgs nixpkgs;

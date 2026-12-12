@@ -116,3 +116,82 @@ nix flake check --override-input furnish/apps 'github:furnish-self-service/furni
 ```
 
 The computer itself keeps working, also when the folder is gone, as long as its store has the locked content.
+
+## Externally managed workstations
+
+Use this pattern when another deployment process owns NixOS generations, mandatory packages and upgrades of Furnish itself. It assumes a flake-based NixOS deployment, a trusted Git repository of reviewed apps, SSH commit signing and a multi-user Nix daemon. The example is a starting point for security review.
+
+Copy [managed-nixos.nix](https://github.com/furnish-self-service/furnish/blob/main/docs/examples/managed-nixos.nix) beside the workstation flake. Include it in Git. Substitute a reviewed Furnish commit containing these policy features, your repository URL, the public signing key and an existing account. Resolve the inputs on the deployment host, check in `flake.lock` and deploy through the normal external process.
+
+```nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
+  inputs.furnish.url = "github:furnish-self-service/furnish/REVIEWED_40_HEX_COMMIT";
+  inputs.furnish.inputs.nixpkgs.follows = "nixpkgs";
+
+  outputs = { nixpkgs, furnish, ... }: {
+    nixosConfigurations.workstation = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        ./configuration.nix
+        (import ./managed-nixos.nix {
+          inherit furnish;
+          packageSource = nixpkgs.outPath;
+          catalog = "https://git.example.org/it/optional.git";
+          signingKey = "ssh-ed25519 REPLACE_WITH_PUBLIC_KEY";
+        })
+        { users.users.alice.extraGroups = [ "furnish-users" ]; }
+      ];
+    };
+  };
+}
+```
+
+The example imports the module, locks self-update off, disables personal collections, requires signed commits and selects strict profile-only deployment from the system's locked source. Omit the mutable apps input for a new fleet. Keep the module in rollback generations. Only add approved accounts to `furnish-users`. They can change the shared software for everyone. Review polkit rules for other users. They do not need wheel membership or Nix daemon trusted-user privileges.
+
+Publish this as `apps/greeting.dsc.yaml` in the catalog and sign the commit with the corresponding private key. Keep private keys off the workstations.
+
+```yaml
+metadata:
+  furnish:
+    description: GNU Hello
+    categories: [Tools]
+resources:
+  - name: Greeting
+    type: Furnish/Package
+    properties: { packageManager: nix, name: hello }
+```
+
+On a workstation where the OS does not already provide Hello, sign in again after group changes and run the following as the approved user.
+
+```sh
+furnish install org/greeting --dry-run
+furnish install org/greeting
+hello
+# After deploying a reviewed source change or publishing a signed catalog update
+furnish collection update org
+furnish install org/greeting
+furnish uninstall org/greeting
+```
+
+Compare `readlink -f /nix/var/nix/profiles/system`, the deployment's lockfile and `/var/lib/furnish/apps/apps.json` before and after each Furnish operation. Only the external deployment should change the system. The module includes `/nix/var/nix/profiles/furnish` in the session profiles. For desktop apps verify `share/applications` under that profile and its `share` directory in `XDG_DATA_DIRS`. Refresh the desktop's launcher index or sign out and back in after first activation.
+
+### Prebuild and retain approved software
+
+On a trusted builder for each target architecture, use the same locked input as the workstation. For example, expose `packages.x86_64-linux.greeting = nixpkgs.legacyPackages.x86_64-linux.hello;` in the flake outputs. Build, sign and copy its closure to an existing organizational cache with authenticated write access.
+
+```sh
+out=$(nix build --no-link --print-out-paths .#greeting)
+nix store sign --recursive --key-file /secure/builder/cache-key "$out"
+nix copy --to "$ORG_CACHE_WRITE_URL" "$out"
+```
+
+Distribute the verified public key and read URL through reviewed daemon settings (`extra-trusted-public-keys` and `extra-substituters`). Keep signature verification on. The example adds no cache trust. Test retrieval on a clean target, retain closures and source inputs through the rollback window, and prebuild before promoting every new lock. Offline use needs the source, locked inputs and package closure already local. A reachable cache can still require credentials. An uncached build may need downloads. Initial catalog fetch and later signed updates require repository access.
+
+### Activation and recovery
+
+A running authorized command can finish across a switch. Native resources read policy when dispatched, so later steps may fail under the new policy. Queued mutations authorize after acquiring the service operation lock. The module requests a restart when idle. Check `systemctl status furnish`, `journalctl -u furnish`, `/etc/furnish/policy.json` and the dry run if a request fails. Verify signing keys, group membership, source availability and the package's version requirements. Check `nix profile list --profile /nix/var/nix/profiles/furnish` before retrying.
+
+Rollback restores the OS policy and pin independently of the shared profile. Reconcile approved apps with another install after checking the preview. If an app is mandatory, manage it in the OS. Use [explicit withdrawal](policies.md#withdraw-an-installed-app) for managed apps. An optional [reporting identity](reports.md#machine-identity) can correlate sessions. Review all trusted resources as privileged code. Neither catalog restrictions nor profile-only deployment prevent arbitrary executable files from running.
+
+CI evaluates the module with local fixtures in `tests/nixos-managed.nix`. Run `nix build -L .#checks.x86_64-linux.nixos-managed` on a KVM-enabled builder for the non-admin installation, overlapping activation, update, rollback and removal test. The separate service test covers SSH signing.
