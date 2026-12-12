@@ -629,13 +629,18 @@ pub(crate) struct ResourcePresence {
 
 pub(crate) fn resource_presence(doc: &Value) -> Result<Vec<ResourcePresence>> {
     let _guard = shared();
-    let Some(doc) = applicable(doc) else { return Ok(vec![]) };
-    Ok(test(&doc)?.into_iter().map(|state| ResourcePresence {
-        name: state.name,
-        kind: state.kind,
-        desired: state.desired,
-        present: exists(&state.actual),
-    }).collect())
+    let Some(doc) = applicable(doc) else {
+        return Ok(vec![]);
+    };
+    Ok(test(&doc)?
+        .into_iter()
+        .map(|state| ResourcePresence {
+            name: state.name,
+            kind: state.kind,
+            desired: state.desired,
+            present: exists(&state.actual),
+        })
+        .collect())
 }
 
 fn running_for_changes(tested: &[Tested]) -> Result<Vec<String>> {
