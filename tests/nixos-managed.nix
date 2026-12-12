@@ -95,6 +95,12 @@ in pkgs.testers.runNixOSTest {
     first = machine.succeed("readlink -f /run/current-system").strip()
     second = machine.succeed(f"readlink -f {first}/specialisation/next").strip()
     machine.succeed(f"nix-env -p {profile} --set {first}")
+    # Stage both approved closures before the workstation changes generation.
+    # Keep them rooted outside the profile so upgrades and rollback run offline.
+    machine.succeed(
+        "nix build --offline --no-use-registries --out-link /run/approved-before path:${source "before"}#greeting",
+        "nix build --offline --no-use-registries --out-link /run/approved-after path:${source "after"}#greeting",
+    )
     assert "profile install" in alice("furnish install greeting --dry-run")
     alice("furnish install greeting")
     assert alice("greeting") == "before"
