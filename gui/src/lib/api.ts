@@ -492,3 +492,5 @@ export const ensurePresets = () => invoke<string[]>('ensure_presets');
  *  the user added. Returns problems (descriptions that fail the checks keep the old ones) and the
  *  added collections. */
 export const refreshEndpoints = () => invoke<{ problems: string[]; added: string[] }>('refresh_endpoints');
+
+export const revocationNotices = () => invoke<string[]>('revocation_notices');

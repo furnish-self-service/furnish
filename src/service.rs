@@ -75,6 +75,8 @@ pub enum Request {
         #[serde(default)]
         allow_repair: bool,
     },
+    /// Reconcile only the service owner’s machine policy. No caller-supplied app or recipe.
+    Revoke,
     /// Only this Furnish/NixOS step of a preset per-user app needs a system rebuild.
     NixosStep { step: crate::nixos_apps::ServiceStep, install_into: Option<String> },
     Uninstall { app: String },
@@ -114,6 +116,7 @@ enum Reply {
     Log { level: String, message: String },
     Updated { old: String, new: String },
     Checked(Vec<crate::health::CheckEvent>),
+    Revoked(Vec<crate::catalog::revocation::Event>),
     CollectionPreview(crate::catalog::CollectionPreview),
     Problems(Vec<String>),
     Versions(Vec<crate::catalog::Version>),
@@ -140,6 +143,13 @@ pub fn run(request: &Request, mut report: impl FnMut(Progress)) -> Result<()> {
     match call(request, &mut report)? {
         Reply::Done => Ok(()),
         other => bail!("unexpected answer from the furnish service: {other:?}"),
+    }
+}
+
+pub(crate) fn revoke() -> Result<Vec<crate::catalog::revocation::Event>> {
+    match call(&Request::Revoke, &mut |_| {})? {
+        Reply::Revoked(events) => Ok(events),
+        other => bail!("unexpected revocation answer: {other:?}"),
     }
 }
 
@@ -517,6 +527,12 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
                 }
             };
         }
+        Request::Revoke => {
+            #[cfg(unix)]
+            anyhow::ensure!(caller.is_some(), "can't identify the caller");
+            let Ok(_running) = RUNNING.try_lock() else { return Ok(Reply::Revoked(vec![])) };
+            return crate::catalog::revocation::reconcile_here().map(Reply::Revoked);
+        }
         Request::CheckInstalled { app: key, allow_repair } => {
             // Admin opt-in in the service's own verified checkout authorizes this periodic
             // operation, not the caller. No option values, script, interval, requester or
@@ -564,6 +580,7 @@ fn answer(request: Request, out: &Out, caller: Option<u32>, authorize: &dyn Fn(b
             Ok(Reply::Done)
         }
         Request::Update { .. }
+        | Request::Revoke
         | Request::CheckInstalled { .. }
         | Request::PreviewCollection { .. }
         | Request::ApplyReviewed { .. }

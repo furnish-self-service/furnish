@@ -180,6 +180,7 @@ cat > /etc/furnish/policy.json <<JSON
 {"collections": {"preset": [{"name": "org", "url": "/srv/org"}], "usersCanAdd": false,
                  "trustedKeys": ["$(cat /root/signing.pub)"]},
  "service": {"allowedGroup": "staff"},
+ "reportingDeviceId": "workstation-17",
  "parameters": {"org": {"role": {"value": "developer"}}}}
 JSON
 
@@ -209,6 +210,7 @@ perl -MIO::Socket::UNIX -MTime::HiRes=time -e '
 idle=$!
 
 echo "== a member of the allowed group installs system-wide"
+as alice furnish settings --reporting all >/dev/null
 as alice furnish install hyperfine || { cat /tmp/service.log; fail "alice couldn't install"; }
 [ -f /var/fake-pkgs/hyperfine ] || fail "not installed"
 as alice furnish list | grep "✓  hyperfine" >/dev/null || fail "alice doesn't see it installed"
@@ -403,6 +405,18 @@ sed -i 's/"collectionSettings": {"org": {"chooseVersion": {"value": false, "lock
 echo "== uninstall through the service"
 as alice furnish uninstall hyperfine >/dev/null || fail "alice couldn't uninstall"
 [ ! -f /var/fake-pkgs/hyperfine ] || fail "still installed"
+
+echo "== machine identity and service-owned withdrawal after catalog deletion"
+as alice furnish install hyperfine
+grep '"event":"install"' /home/alice/.local/share/furnish/reports/queue.ndjson | grep -q '"device":"workstation-17"' || fail "wrong installation identity"
+sed -i 's/"service":/"revokedApps":{"org\/hyperfine":"withdrawn"}, "service":/' /etc/furnish/policy.json
+raw '{"install":{"app":"org/hyperfine","values":{}}}' | grep -q "withdrawn" || fail "revoked install accepted"
+git -C /srv/org rm -q apps/hyperfine.dsc.yaml
+git -C /srv/org commit -q -S -m withdraw
+as alice furnish collection update org
+as bob furnish health-check || fail "revocation check failed"
+[ ! -f /var/fake-pkgs/hyperfine ] || { cat /tmp/service.log; fail "service did not remove revoked app"; }
+grep '"event":"revocation"' "$queue" | grep '"device":"workstation-17"' | grep -q '"outcome":"succeeded"' || fail "missing withdrawal report"
 
 echo "== idle connections are closed"
 wait "$idle"

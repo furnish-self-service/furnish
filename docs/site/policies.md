@@ -91,3 +91,42 @@ On [self-updating installations](furnish-updates.md), set or lock `updateChannel
 ```json
 { "settings": { "fallbackLanguage": { "value": "de", "locked": true } } }
 ```
+
+## Native Nix deployment
+
+Set the top-level `nix` object in machine policy. User settings, endpoint defaults and app parameters cannot change these controls.
+
+```json
+{
+  "nix": {
+    "deployment": "profile-only",
+    "source": "github:NixOS/nixpkgs/b6018f87da91d19d0ab4cf979885689b469cdd41",
+    "strict": true
+  }
+}
+```
+
+* `deployment` defaults to `auto`. With `profile-only`, new native Nix packages use the service's shared profile or the current user's profile even with an apps input. Furnish refuses declarative changes including direct `Furnish/NixOS` sets, previews, removals and Home Manager activation. Existing declarations stay in place. Move or remove them through the owning configuration before offering a profile replacement. An option-bearing resource needs a separate administrator decision.
+* Without `source`, profile packages use the collection's source or the usual `nixpkgs` registry entry. The configured default accepts `github:OWNER/REPO/REV`, `git+https://mirror.example.org/org/packages?rev=REV` (40 lowercase hexadecimal digits) or `path:/nix/store/HASH-source` for a complete immutable store path. Use the actual store path from a locked flake input. Keep the closure available on the target.
+* `strict` defaults to false. When true it requires a pin, permits an explicit identical `nixpkgs` and rejects all other overrides and collection-local flakes. Registry rewrites and lock updates are disabled when resolving the machine pin. With strict off, explicit sources still take precedence. In auto mode ordinary declarative packages continue to use the configuration's own locked nixpkgs. An explicit source or version requirement needs a profile. Furnish refuses to convert a matching declaration in place.
+* Review each pin change as a rollout, including downgrades. Even the same version from a different pin can trigger an update. Version requirements still apply. If the new source cannot supply an acceptable version, keep the working installation and correct the pin or the catalog. Furnish stages a replacement before switching the profile. Avoid concurrent manual edits to that profile.
+
+These settings cover Furnish's native Nix resources. Trusted commands, script managers, other package managers and arbitrary executables can act separately. Secure the Nix daemon, builders and caches independently. See [externally managed workstations](nixos.md#externally-managed-workstations).
+
+## Withdraw an installed app
+
+Put a nonempty, single-line reason under its exact preset collection and app ID in machine policy. Keep the collection preset at the same origin. Removing a catalog entry, hiding an app or losing network access never authorizes removal.
+
+```json
+{ "revokedApps": { "org/vpn": "Retired client. Use the new VPN." } }
+```
+
+Furnish blocks installs, updates, fallback, reinstalls and automatic repair. The desktop's health worker or `furnish health-check` attempts removal. `furnish list` and the desktop show the reason even after catalog deletion. The user session processes its own installations and asks the service to process its own. The service reads machine policy and protected records locally. The request supplies no definition, parameters or target. Keep a signed-in client running for periodic checks. A powered-off computer, a user who never logs in or a missing prerequisite can delay removal.
+
+New managed installations retain a private snapshot of the installed revision's removal resources in the owner's data directory under `managed-apps`. This uses extra disk space, particularly for bundled installers. Test the uninstall with the same options and make it safe to repeat. Furnish checks ownership, origin, revision, snapshot integrity, dependencies and external ownership before removal. A legacy installation, a partial or pre-existing installation without evidence of ownership, a changed scope or a blocked resource requires review. Inspect the service log for details. Review dependencies across different users separately because their private installation records are independent. Withdraw dependents first. Keep external packages under the external deployment's control.
+
+The worker serializes with installation and repair. It saves the attempt before removal, retries at most three times in total at least five minutes apart, and skips busy cycles. Correct the cause and change the policy reason to start a new budget. Successful removal clears installation records. Delete the policy entry to reapprove. An observed withdrawal consumes the client's first-launch auto-install, so reapproval makes the app available for a fresh user choice. Remove any separate auto-install assignment for new users as well.
+
+`revocation` outcomes use the [existing report queue](reports.md) and its privacy and sign-in controls. Treat the results as operational feedback. Revocation cannot prevent a user from running a copy acquired independently.
+
+For a machine-wide reporting identifier, set the top-level `reportingDeviceId` as described in [Machine identity](reports.md#machine-identity).
