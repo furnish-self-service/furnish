@@ -23,7 +23,7 @@ let
             name = "${greeting.name}";
             version = "1.0";
             system = "x86_64-linux";
-            drvPath = "${builtins.unsafeDiscardOutputDependency greeting.drvPath}";
+            drvPath = "${greeting.drvPath}";
             outPath = "${greeting}";
           };
         };
