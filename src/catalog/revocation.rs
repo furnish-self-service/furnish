@@ -6,6 +6,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -39,6 +40,8 @@ struct Receipt {
     scope: String,
     snapshot: String,
     digest: String,
+    // Required: older app-level receipts cannot prove which steps were owned.
+    resources: BTreeSet<String>,
     dependencies: Vec<String>,
     service: bool,
 }
@@ -79,9 +82,15 @@ fn digest(dir: &Path) -> Result<String> {
 }
 
 fn receipt(key: &str) -> Result<Receipt> {
-    Ok(serde_json::from_slice(&fs::read(
-        directory(&data_dir(), key).join("receipt.json"),
-    )?)?)
+    let record: Receipt =
+        serde_json::from_slice(&fs::read(directory(&data_dir(), key).join("receipt.json"))?)?;
+    let installed = versions::get(&data_dir(), key);
+    ensure!(
+        installed.good.as_ref() == Some(&record.revision)
+            && installed.removal_snapshot.as_ref() == Some(&record.snapshot),
+        "stale removal receipt"
+    );
+    Ok(record)
 }
 
 /// Script resources are normally restricted to preset checkouts and held
@@ -126,35 +135,105 @@ impl App {
         Ok(())
     }
 
-    /// Never adopt software that was already present, or a legacy installation
-    /// with no evidence of ownership. Updates retain the previous ownership.
-    pub(super) fn can_claim(&self, doc: &Value) -> bool {
-        if !self.managed {
-            return false;
+    /// Bind ownership to the resolved target, not just the step name. Collection
+    /// inputs move between the checkout, held versions and private snapshots.
+    fn resource_presence(&self, doc: &Value) -> Result<BTreeMap<String, bool>> {
+        let dir = self.held_dir.as_ref().unwrap_or(&self.collection_dir);
+        let root = super::plain_path(dir.canonicalize()?);
+        let mut resources = BTreeMap::new();
+        for state in engine::resource_presence(doc)? {
+            let mut props = state.desired;
+            let source = match state.kind.as_str() {
+                super::FILE_TYPE | super::DIRECTORY_TYPE | super::COMMAND_TYPE => Some("source"),
+                super::INSTALLER_TYPE => Some("file"),
+                _ => None,
+            };
+            if let Some(key) = source
+                && let Some(file) = props[key].as_str()
+            {
+                props[key] = Path::new(file)
+                    .strip_prefix(&root)?
+                    .to_string_lossy()
+                    .into_owned()
+                    .into();
+            }
+            if let Some(metadata) = props.get_mut("_metadata").and_then(Value::as_object_mut) {
+                metadata.remove("furnishDirectoryRoot");
+                metadata.remove("furnishFlakeRoot");
+                metadata.remove(crate::script_managers::SOURCE);
+            }
+            props.sort_all_objects();
+            let id = cache_key(&serde_json::to_vec(&(state.kind, state.name, props))?);
+            ensure!(
+                resources.insert(id, state.present).is_none(),
+                "ambiguous resource ownership"
+            );
         }
-        let key = self.key();
-        if options::installed_with(&data_dir(), &key).is_some() {
-            return receipt(&key).is_ok_and(|r| {
-                r.scope == self.package_scope
-                    && Some(r.revision) == versions::get(&data_dir(), &key).good
-            });
-        }
-        engine::all_absent(doc).unwrap_or(false)
+        ensure!(!resources.is_empty(), "no applicable resources");
+        Ok(resources)
     }
 
-    pub(super) fn save_removal(&self, revision: &str, values: &Map<String, Value>, owned: bool) {
-        if !owned {
-            return;
+    /// Check every step before changing anything. An update may add new targets
+    /// or repurpose an existing name. Only an unchanged target can inherit proof.
+    pub(super) fn claimable_resources(&self, doc: &Value) -> Option<BTreeSet<String>> {
+        if !self.managed {
+            return None;
         }
-        if let Err(e) = self.snapshot(revision, values) {
+        let key = self.key();
+        let previous = if options::installed_with(&data_dir(), &key).is_some() {
+            let r = receipt(&key).ok()?;
+            if r.service != service::in_service() || r.scope != self.package_scope {
+                return None;
+            }
+            r.resources
+        } else {
+            BTreeSet::new()
+        };
+        let resources = self.resource_presence(doc).ok()?;
+        if resources
+            .iter()
+            .any(|(id, present)| *present && !previous.contains(id))
+        {
+            return None;
+        }
+        Some(resources.into_keys().collect())
+    }
+
+    pub(super) fn save_removal(
+        &self,
+        revision: &str,
+        values: &Map<String, Value>,
+        owned: Option<BTreeSet<String>>,
+    ) -> Option<String> {
+        if !self.managed {
+            return None;
+        }
+        if let Some(resources) = owned {
+            match self.snapshot(revision, values, resources) {
+                Ok(snapshot) => return Some(snapshot),
+                Err(e) => eprintln!(
+                    "warning: {} cannot be automatically removed: {e:#}",
+                    self.key()
+                ),
+            }
+        }
+        // The successful install is recorded without a snapshot even when
+        // cleanup fails. A leftover receipt cannot authorize this installation.
+        if let Err(e) = forget(&self.key()) {
             eprintln!(
-                "warning: {} cannot be automatically removed: {e:#}",
+                "warning: {} could not clear removal snapshot: {e:#}",
                 self.key()
             );
         }
+        None
     }
 
-    fn snapshot(&self, revision: &str, values: &Map<String, Value>) -> Result<()> {
+    fn snapshot(
+        &self,
+        revision: &str,
+        values: &Map<String, Value>,
+        resources: BTreeSet<String>,
+    ) -> Result<String> {
         let key = self.key();
         let dir = directory(&data_dir(), &key);
         let collection = self.collection_handle();
@@ -175,6 +254,7 @@ impl App {
             revision: revision.into(),
             service: service::in_service(),
             snapshot: tmp.path().file_name().unwrap().to_string_lossy().into(),
+            resources,
             dependencies: installed
                 .dependencies_for(values)
                 .into_iter()
@@ -191,7 +271,7 @@ impl App {
             }
         }
         let _ = fs::remove_file(dir.join("status.json"));
-        Ok(())
+        Ok(record.snapshot)
     }
 }
 
@@ -239,9 +319,8 @@ fn remove(key: &str, values: &Map<String, Value>, dir: &Path) -> Result<()> {
     super::check_name(id)?;
     let r = receipt(key).context("no trusted removal receipt")?;
     ensure!(
-        r.service == service::in_service()
-            && versions::get(&data_dir(), key).good.as_ref() == Some(&r.revision),
-        "wrong owner or revision"
+        r.service == service::in_service(),
+        "wrong installation owner"
     );
     ensure!(
         r.scope == crate::package_receipts::scope(name, true),
@@ -289,6 +368,13 @@ fn remove(key: &str, values: &Map<String, Value>, dir: &Path) -> Result<()> {
         "installation scope changed"
     );
     let doc = app.doc_here(values);
+    // Conditions and host facts can change after installation. Never run the
+    // uninstall recipe for a different set of targets, even from a valid snapshot.
+    let resources = app.resource_presence(&doc)?;
+    ensure!(
+        resources.keys().eq(r.resources.iter()),
+        "installation targets changed"
+    );
     let check = engine::check(&doc)?;
     ensure!(
         check.external.is_none()
@@ -300,7 +386,7 @@ fn remove(key: &str, values: &Map<String, Value>, dir: &Path) -> Result<()> {
         "external or unavailable resource"
     );
     // A failed command test may mean drift. Run its idempotent remove even then.
-    if !engine::all_absent(&doc)?
+    if resources.values().any(|present| *present)
         || doc["resources"]
             .as_array()
             .into_iter()
@@ -309,7 +395,12 @@ fn remove(key: &str, values: &Map<String, Value>, dir: &Path) -> Result<()> {
     {
         ensure!(app.revoked().is_some(), "revocation withdrawn");
         app.remove_with(values, |_| {})?;
-        ensure!(engine::all_absent(&doc)?, "resources remain installed");
+        ensure!(
+            app.resource_presence(&doc)?
+                .values()
+                .all(|present| !present),
+            "resources remain installed"
+        );
     }
     crate::package_receipts::forget(&data_dir(), key, &r.scope)?;
     versions::forget(&data_dir(), key)?;

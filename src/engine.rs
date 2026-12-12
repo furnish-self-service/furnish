@@ -618,12 +618,29 @@ pub fn check(doc: &Value) -> Result<Check> {
     Ok(Check { running_apps, status: classify(&states), reason: None, removable, external, zero_install_updates, required })
 }
 
-/// A partial installation must never be treated as wholly absent for ownership.
-pub(crate) fn all_absent(doc: &Value) -> Result<bool> {
+/// Only applicable, resolved DSC resources can contribute ownership evidence.
+/// Missing or unknown existence is treated as present, never as proof of absence.
+pub(crate) struct ResourcePresence {
+    pub name: String,
+    pub kind: String,
+    pub desired: Value,
+    pub present: bool,
+}
+
+pub(crate) fn resource_presence(doc: &Value) -> Result<Vec<ResourcePresence>> {
     let _guard = shared();
-    let Some(doc) = applicable(doc) else { return Ok(false) };
-    let states = test(&doc)?;
-    Ok(!states.is_empty() && states.iter().all(|s| !exists(&s.actual)))
+    let Some(doc) = applicable(doc) else {
+        return Ok(vec![]);
+    };
+    Ok(test(&doc)?
+        .into_iter()
+        .map(|state| ResourcePresence {
+            name: state.name,
+            kind: state.kind,
+            desired: state.desired,
+            present: exists(&state.actual),
+        })
+        .collect())
 }
 
 fn running_for_changes(tested: &[Tested]) -> Result<Vec<String>> {

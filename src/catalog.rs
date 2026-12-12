@@ -154,6 +154,8 @@ pub struct App {
     /// Held at this earlier version, because the collection's current one failed or the person
     /// chose it (`chosen`); `doc` is that version's (see `versions`).
     pub held: Option<crate::versions::Held>,
+    /// Source root for a held document. The checkout still supplies Git history.
+    pub(crate) held_dir: Option<PathBuf>,
 }
 
 /// Which version of an app to install.
@@ -1130,6 +1132,7 @@ impl Collection {
                 crate::required::carry(&app.doc, &mut earlier.doc);
                 app.doc = earlier.doc;
                 app.dependencies = earlier.dependencies;
+                app.held_dir = Some(earlier.collection_dir);
                 app.held = Some(held);
             }
             Err(err) => eprintln!("warning: {key}: the version it is held at: {err:#}"),
@@ -1470,6 +1473,7 @@ impl Collection {
                 None => Vec::new(),
             },
             doc,
+            held_dir: None,
             held: None,
         })
     }
@@ -2090,7 +2094,7 @@ impl App {
         self.check_out_installers(values)?;
         let doc = self.doc_here(values);
         self.require_approved()?;
-        let owned = self.can_claim(&doc);
+        let owned = self.claimable_resources(&doc);
         crate::engine::run(&doc, false, report)?;
         self.require_installed(&doc)?;
         let state = self.state_dir(values);
@@ -2108,8 +2112,8 @@ impl App {
             Some(held) => held.commit.clone(),
             None => collection.head()?,
         };
-        self.save_removal(&commit, values, owned);
-        crate::versions::installed(&state, &self.key(), &commit, held)
+        let snapshot = self.save_removal(&commit, values, owned);
+        crate::versions::installed_with_snapshot(&state, &self.key(), &commit, held, snapshot)
     }
 
     /// Installer files this install uses that aren't checked out yet (see blobs_on_demand).
@@ -2357,14 +2361,20 @@ impl App {
         let earlier = self.earlier(&version, values)?;
         let doc = earlier.doc_here(values);
         self.require_approved()?;
-        let owned = self.can_claim(&doc);
+        let owned = earlier.claimable_resources(&doc);
         crate::engine::run(&doc, false, report)?;
         earlier.require_installed(&doc)?;
         let state = self.state_dir(values);
         crate::options::remember(&state, &self.key(), values)?;
         let held = crate::versions::Held { commit: version.commit.clone(), chosen: true, date: Some(version.date.clone()), ..Default::default() };
-        self.save_removal(&version.commit, values, owned);
-        crate::versions::installed(&state, &self.key(), &version.commit, Some(held))
+        let snapshot = self.save_removal(&version.commit, values, owned);
+        crate::versions::installed_with_snapshot(
+            &state,
+            &self.key(),
+            &version.commit,
+            Some(held),
+            snapshot,
+        )
     }
 
     /// The app as the collection has it now, also if it is held at an earlier version.
@@ -2458,14 +2468,20 @@ impl App {
         let earlier = self.earlier(&version, values)?;
         let doc = earlier.doc_here(values);
         self.require_approved()?;
-        let owned = self.can_claim(&doc);
+        let owned = earlier.claimable_resources(&doc);
         crate::engine::run(&doc, false, report)?;
         earlier.require_installed(&doc)?;
         crate::options::remember(&state, &self.key(), values)?;
         let failed = collection.blob("HEAD", &relative).unwrap_or_default();
         let held = crate::versions::Held { commit: version.commit.clone(), failed, ..Default::default() };
-        self.save_removal(&version.commit, values, owned);
-        crate::versions::installed(&state, &self.key(), &version.commit, Some(held))
+        let snapshot = self.save_removal(&version.commit, values, owned);
+        crate::versions::installed_with_snapshot(
+            &state,
+            &self.key(),
+            &version.commit,
+            Some(held),
+            snapshot,
+        )
     }
 
     /// Uninstall with the values it was installed with.

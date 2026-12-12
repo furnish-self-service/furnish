@@ -275,3 +275,156 @@ fn invalid_policy_cannot_trigger_removal_and_failed_attempts_stop() {
         3
     );
 }
+
+#[test]
+fn updates_only_inherit_ownership_of_unchanged_resources() {
+    for case in ["added", "retargeted", "owned"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let mut policy = setup(root);
+        fs::write(root.join("policy"), policy.to_string()).unwrap();
+        let invoke = |args: &[&str]| run(root, "alice", args, true);
+        let external = root.join("external");
+        fs::write(&external, "pre-existing").unwrap();
+        invoke(&["install", "vpn"]);
+
+        let repo = root.join("git");
+        let file = repo.join("apps/vpn.dsc.yaml");
+        let mut doc: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let step = |name: &str, path: &Path| {
+            json!({
+                "name": name, "type": "Furnish/Command",
+                "properties": {
+                    "test": {"command": ["test", "-f", path]},
+                    "set": ["touch", path],
+                    "remove": ["rm", "-f", path]
+                }
+            })
+        };
+        let resources = doc["resources"].as_array_mut().unwrap();
+        match case {
+            "added" => resources.push(step("existing", &external)),
+            "retargeted" => resources[0] = step("step", &external),
+            _ => (),
+        }
+        let new = root.join("new");
+        resources.push(step("new", &new));
+        fs::write(&file, doc.to_string()).unwrap();
+        assert!(
+            Command::new("git")
+                .current_dir(&repo)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.org",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-qam",
+                    "update"
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+        invoke(&["collection", "update", "org"]);
+        invoke(&["install", "vpn"]);
+        assert!(new.exists());
+        policy["revokedApps"] = json!({"org/vpn": "retired"});
+        fs::write(root.join("policy"), policy.to_string()).unwrap();
+        let status = invoke(&["health-check"]);
+        assert_eq!(
+            fs::read_to_string(&external).unwrap(),
+            "pre-existing",
+            "{case}"
+        );
+        if case == "owned" {
+            assert!(status.contains("removed"), "{status}");
+            assert!(!root.join("vpn").exists() && !new.exists());
+        } else {
+            assert!(status.contains("removal blocked"), "{case}: {status}");
+            assert!(root.join("vpn").exists() && new.exists());
+        }
+    }
+}
+
+#[test]
+fn reinstalling_a_held_app_keeps_ownership_of_its_bundled_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut policy = setup(root);
+    fs::write(root.join("policy"), policy.to_string()).unwrap();
+    let repo = root.join("git");
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&repo)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.org",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let target = root.join("prefs");
+    for source in ["old", "new"] {
+        fs::write(repo.join(source), source).unwrap();
+        let doc = json!({"metadata":{"furnish":{"perUser":true}},
+        "resources":[{"name":"prefs","type":"Furnish/File","properties":{"source":source,"path":target}}]});
+        fs::write(repo.join("apps/vpn.dsc.yaml"), doc.to_string()).unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", source]);
+    }
+    let old = git(&["rev-parse", "HEAD~1"]);
+    let invoke = |args: &[&str]| run(root, "alice", args, true);
+    invoke(&["install", "vpn", "--version", &old]);
+    assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+    fs::remove_file(&target).unwrap();
+    invoke(&["install", "vpn"]);
+    assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+    policy["revokedApps"] = json!({"org/vpn": "retired"});
+    fs::write(root.join("policy"), policy.to_string()).unwrap();
+    let status = invoke(&["health-check"]);
+    assert!(status.contains("removed"), "{status}");
+    assert!(!target.exists());
+}
+
+#[test]
+fn inaccessible_receipt_does_not_fail_install_or_reauthorize_old_snapshot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut policy = setup(root);
+    fs::write(root.join("policy"), policy.to_string()).unwrap();
+    let invoke = |args: &[&str]| run(root, "alice", args, true);
+    invoke(&["install", "vpn"]);
+    let receipts = root.join("alice/managed-apps");
+    let saved = root.join("saved");
+    fs::rename(&receipts, &saved).unwrap();
+    // Force ENOTDIR even when the tests run as root.
+    fs::write(&receipts, "unavailable").unwrap();
+    fs::remove_file(root.join("vpn")).unwrap();
+    invoke(&["install", "vpn"]);
+    assert!(root.join("vpn").exists());
+    let record: Value =
+        serde_json::from_slice(&fs::read(root.join("alice/versions.json")).unwrap()).unwrap();
+    assert!(record["org/vpn"]["good"].is_string());
+    assert!(record["org/vpn"]["failed"].is_null());
+    fs::remove_file(&receipts).unwrap();
+    fs::rename(&saved, &receipts).unwrap();
+    policy["revokedApps"] = json!({"org/vpn": "retired"});
+    fs::write(root.join("policy"), policy.to_string()).unwrap();
+    let status = invoke(&["health-check"]);
+    assert!(status.contains("removal blocked"), "{status}");
+    assert!(root.join("vpn").exists());
+}

@@ -18,6 +18,9 @@ use serde::{Deserialize, Serialize};
 pub struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub good: Option<String>,
+    /// Only this installation's snapshot may authorize automatic removal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removal_snapshot: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<Held>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,8 +65,26 @@ pub fn get(dir: &Path, app_key: &str) -> Record {
 
 /// The app installed from `commit`; `held` if that is an earlier version than the collection's.
 pub fn installed(dir: &Path, app_key: &str, commit: &str, held: Option<Held>) -> Result<()> {
+    installed_with_snapshot(dir, app_key, commit, held, None)
+}
+
+pub(crate) fn installed_with_snapshot(
+    dir: &Path,
+    app_key: &str,
+    commit: &str,
+    held: Option<Held>,
+    removal_snapshot: Option<String>,
+) -> Result<()> {
     let mut records = all(dir);
-    records.insert(app_key.to_string(), Record { good: Some(commit.to_string()), held, failed: None });
+    records.insert(
+        app_key.to_string(),
+        Record {
+            good: Some(commit.to_string()),
+            held,
+            failed: None,
+            removal_snapshot,
+        },
+    );
     write(dir, &records)?;
     prune(dir, &records);
     Ok(())

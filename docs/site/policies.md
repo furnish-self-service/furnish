@@ -6,6 +6,12 @@ previous: admins
 ---
 # Device policy
 
+## Upgrading to 0.4.0
+
+Upgrade the CLI, desktop app and privileged service on each computer before deploying `nix`, `revokedApps` or `reportingDeviceId`. An older version can ignore the **entire policy** when it finds an unknown field, including existing restrictions. During a staged rollout, send the new fields only to upgraded computers. Remove them before downgrading.
+
+Check [service permissions](service.md#people-without-administrator-rights) before rollout. Clients now need authorization to set up shared collections, preview and apply updates, or list app versions through the service. Linux checks these requests without prompting.
+
 ## The policy
 
 An admin policy decides which collections people get and what they can change. furnish reads it from each system's place for managed settings, which users can't write:
@@ -124,6 +130,8 @@ Put a nonempty, single-line reason under its exact preset collection and app ID 
 Furnish blocks installs, updates, fallback, reinstalls and automatic repair. The desktop's health worker or `furnish health-check` attempts removal. `furnish list` and the desktop show the reason even after catalog deletion. The user session processes its own installations and asks the service to process its own. The service reads machine policy and protected records locally. The request supplies no definition, parameters or target. Keep a signed-in client running for periodic checks. A powered-off computer, a user who never logs in or a missing prerequisite can delay removal.
 
 New managed installations retain a private snapshot of the installed revision's removal resources in the owner's data directory under `managed-apps`. This uses extra disk space, particularly for bundled installers. Test the uninstall with the same options and make it safe to repeat. Furnish checks ownership, origin, revision, snapshot integrity, dependencies and external ownership before removal. A legacy installation, a partial or pre-existing installation without evidence of ownership, a changed scope or a blocked resource requires review. Inspect the service log for details. Review dependencies across different users separately because their private installation records are independent. Withdraw dependents first. Keep external packages under the external deployment's control.
+
+On update, Furnish compares each applicable resource with the previous installation record. A new or changed step that targets something already present can prevent automatic removal of the whole app. For example, adding an existing configuration file to a managed app does not give Furnish permission to delete it during withdrawal. Review the installation before removing any resources manually. Installations made before 0.4.0 without per-resource ownership records also require review.
 
 The worker serializes with installation and repair. It saves the attempt before removal, retries at most three times in total at least five minutes apart, and skips busy cycles. Correct the cause and change the policy reason to start a new budget. Successful removal clears installation records. Delete the policy entry to reapprove. An observed withdrawal consumes the client's first-launch auto-install, so reapproval makes the app available for a fresh user choice. Remove any separate auto-install assignment for new users as well.
 
