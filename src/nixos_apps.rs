@@ -1366,6 +1366,9 @@ fn resource_inner(action: &str, what_if: bool) -> Result<Value> {
 }
 
 fn operate(desired: &Desired, person: &Account, current: Option<(Place, Entry)>, action: &str, what_if: bool, label: &str) -> Result<Value> {
+    if action == "set" {
+        crate::nix_policy::Policy::read()?.allow_declaration()?;
+    }
     if current.is_none() && let Some((place, dir)) = external_options::probe(desired, person) {
         return external_options::response(desired, place, &dir, action, what_if);
     }
@@ -1457,6 +1460,11 @@ pub(crate) fn package(
     if let Some((_, entry)) = &current {
         anyhow::ensure!(entry.options.is_empty() && entry.packages.len() == 1,
             "the existing configuration entry for {attr} does not match a Furnish package declaration");
+    }
+    let policy = crate::nix_policy::Policy::read()?;
+    if policy.profile_only() {
+        if current.is_none() { return Ok(None); }
+        if action == "set" { policy.allow_declaration()?; }
     }
     let constrained = metadata["versioned"] == true || props.get("nixpkgs").is_some() || props.get("flake").is_some() || props.get("targetVersion").is_some();
     if constrained {

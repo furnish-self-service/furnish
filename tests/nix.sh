@@ -9,7 +9,7 @@ set -eu
 if [ "${1:-}" != --inside ]; then
     binary=$(realpath "${1:?usage: $0 <furnish-binary>}")
     exec docker run --rm ${GITHUB_TOKEN:+-e "NIX_CONFIG=access-tokens = github.com=$GITHUB_TOKEN"} \
-        -v "$binary:/usr/local/bin/furnish:ro" -v "$(realpath "$0"):/t.sh:ro" nixos/nix sh /t.sh --inside
+        -v "$binary:/usr/local/bin/furnish:ro" -v "$(realpath "$0"):/t.sh:ro" -v "$(dirname "$(realpath "$0")")/nix-policy.sh:/policy.sh:ro" nixos/nix sh /t.sh --inside
 fi
 fail() { echo "FAIL: $*" >&2; exit 1; }
 profile() { nix --extra-experimental-features "nix-command flakes" profile list --profile /nix/var/nix/profiles/furnish; }
@@ -96,4 +96,5 @@ furnish install local >/dev/null 2>&1 || true
 [ "$(cat "$payload")" = two ] || fail "failed update removed the working profile entry"
 furnish uninstall local >/dev/null
 [ ! -f "$payload" ] || fail "local package remains in the profile"
+sh /policy.sh
 echo "nix OK"

@@ -387,7 +387,8 @@ pub fn setup() -> Option<Setup> {
     let ctx = Context::here();
     let mut setup = detect(&ctx)?;
     // So that the configuration's first `nix flake lock` with the line finds furnish's flake.
-    if let Some(folder) = setup.home_apps_folder.as_mut().filter(|_| setup.home_hint.is_some()) {
+    if let Some(folder) = setup.home_apps_folder.as_mut().filter(|_| setup.home_hint.is_some())
+        && crate::nix_policy::Policy::read().is_ok_and(|p| !p.profile_only()) {
         if let Err(e) = crate::nixos_apps::ensure_home_apps(&folder.path) {
             eprintln!("warning: can't create furnish's flake for Home Manager: {e:#}");
         }

@@ -18,7 +18,7 @@
 //!   "allowedResourceTypes": ["Microsoft.Windows/Registry"] }
 //! ```
 //!
-//! FURNISH_POLICY_FILE points to a JSON file instead (for tests).
+//! FURNISH_POLICY_FILE supplies a test fixture only when no native policy exists.
 
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
@@ -34,6 +34,12 @@ pub const ID: &str = "io.github.furnish-self-service.furnish";
 pub struct Policy {
     /// Setting name (as in settings.json) → value and whether users may change it.
     pub settings: BTreeMap<String, Entry>,
+    // Machine-only inputs. Decode separately so an invalid value can't discard other locks.
+    #[serde(default, deserialize_with = "present_value")]
+    pub nix: Option<Value>,
+    pub reporting_device_id: Value,
+    #[serde(deserialize_with = "revocations")]
+    pub revoked_apps: BTreeMap<String, String>,
     pub collections: Collections,
     /// Option values (see `options`) by collection or `collection/app`: defaults or locked.
     pub parameters: BTreeMap<String, BTreeMap<String, Entry>>,
@@ -213,6 +219,23 @@ pub struct Preset {
     /// Kept as input until checkout so one invalid selector blocks only its own collection.
     #[serde(default, deserialize_with = "present_value")]
     pub tracking: Option<Value>,
+}
+
+// A malformed withdrawal must never authorize removal or disable other policy.
+fn revocations<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<BTreeMap<String,String>,D::Error> {
+    let raw = Value::deserialize(d)?;
+    let mut valid = BTreeMap::new();
+    for (key, value) in raw.as_object().into_iter().flatten() {
+        if let Some(reason) = value.as_str().filter(|s| !s.trim().is_empty() && !s.chars().any(char::is_control))
+            && let Some((collection, id)) = key.split_once('/')
+            && crate::catalog::check_name(collection).is_ok() && crate::catalog::check_name(id).is_ok()
+        {
+            valid.insert(key.clone(), reason.to_owned());
+        } else {
+            eprintln!("warning: invalid revokedApps entry ignored");
+        }
+    }
+    Ok(valid)
 }
 
 fn present_value<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<Value>, D::Error> {
@@ -398,11 +421,15 @@ fn endpoint_setting(value: &Value) -> &Value {
     }
 }
 
-fn read() -> Result<Option<Policy>> {
+pub(crate) fn read() -> Result<Option<Policy>> {
+    // A real machine policy takes precedence over the test fixture.
+    if let Some(policy) = native()? {
+        return Ok(Some(policy));
+    }
     if let Some(path) = std::env::var_os("FURNISH_POLICY_FILE") {
         return parse_json_file(std::path::Path::new(&path)).map(Some);
     }
-    native()
+    Ok(None)
 }
 
 fn parse_json_file(path: &std::path::Path) -> Result<Policy> {
@@ -413,7 +440,7 @@ fn parse_json_file(path: &std::path::Path) -> Result<Policy> {
 #[cfg(all(unix, not(target_os = "macos")))]
 fn native() -> Result<Option<Policy>> {
     let path = std::path::Path::new("/etc/furnish/policy.json");
-    if !path.exists() {
+    if !path.try_exists()? {
         return Ok(None);
     }
     parse_json_file(path).map(Some)
@@ -421,7 +448,8 @@ fn native() -> Result<Option<Policy>> {
 
 #[cfg(target_os = "macos")]
 fn native() -> Result<Option<Policy>> {
-    let user = std::env::var("USER").unwrap_or_default();
+    let user = std::env::var("USER").ok()
+        .filter(|s| !s.contains('/') && s != "..").unwrap_or_default();
     let base = std::path::Path::new("/Library/Managed Preferences");
     for path in [base.join(&user).join(format!("{ID}.plist")), base.join(format!("{ID}.plist"))] {
         if path.exists() {

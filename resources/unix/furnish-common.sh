@@ -159,6 +159,7 @@ version_state() {
 }
 
 prepare() { :; }
+check_offer() { :; }
 # The program $command, where people's installers put programs: PATH, then the folders an app
 # started from the Finder or a desktop menu lacks on its PATH (~/.local/bin for vendors'
 # installers, Homebrew's, where npm and pip put programs with Homebrew's Node and Python). Only
@@ -236,6 +237,7 @@ furnish_main() {
     version=$(installed_version || true)
     outside=
     check_external_install
+    if [ "${_exist:-true}" = true ] && [ -z "$outside" ]; then check_offer "${1:-}"; fi
     case "${1:-}" in
     get)
         state "$version"
@@ -267,7 +269,7 @@ furnish_main() {
         elif [ -n "$newer" ]; then
             action=upgrade step="Update $subject from $version to $newer with $via" desc=${upgrade_desc:-$install_desc} after=$newer
         elif [ "${_exist:-true}" = true ] && [ -n "$version" ] && source_changed; then
-            action=upgrade step="Update $subject from the changed collection flake with $via" desc=$upgrade_desc after=$version
+            action=upgrade step="Update $subject from the changed ${source_description:-collection flake} with $via" desc=$upgrade_desc after=$version
         elif [ "${_exist:-true}" != true ] && [ -n "$version" ] && [ -n "$cant_remove" ]; then
             # Plain text and an unmapped exit code, so DSC keeps the line in its error.
             [ "${2:-}" = --what-if ] || { echo "furnish: $cant_remove" >&2; exit 14; }
