@@ -275,3 +275,76 @@ fn invalid_policy_cannot_trigger_removal_and_failed_attempts_stop() {
         3
     );
 }
+
+#[test]
+fn updates_only_inherit_ownership_of_unchanged_resources() {
+    for case in ["added", "retargeted", "owned"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let mut policy = setup(root);
+        fs::write(root.join("policy"), policy.to_string()).unwrap();
+        let invoke = |args: &[&str]| run(root, "alice", args, true);
+        let external = root.join("external");
+        fs::write(&external, "pre-existing").unwrap();
+        invoke(&["install", "vpn"]);
+
+        let repo = root.join("git");
+        let file = repo.join("apps/vpn.dsc.yaml");
+        let mut doc: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let step = |name: &str, path: &Path| {
+            json!({
+                "name": name, "type": "Furnish/Command",
+                "properties": {
+                    "test": {"command": ["test", "-f", path]},
+                    "set": ["touch", path],
+                    "remove": ["rm", "-f", path]
+                }
+            })
+        };
+        let resources = doc["resources"].as_array_mut().unwrap();
+        match case {
+            "added" => resources.push(step("existing", &external)),
+            "retargeted" => resources[0] = step("step", &external),
+            _ => (),
+        }
+        let new = root.join("new");
+        resources.push(step("new", &new));
+        fs::write(&file, doc.to_string()).unwrap();
+        assert!(
+            Command::new("git")
+                .current_dir(&repo)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.org",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-qam",
+                    "update"
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+        invoke(&["collection", "update", "org"]);
+        invoke(&["install", "vpn"]);
+        assert!(new.exists());
+        policy["revokedApps"] = json!({"org/vpn": "retired"});
+        fs::write(root.join("policy"), policy.to_string()).unwrap();
+        let status = invoke(&["health-check"]);
+        assert_eq!(
+            fs::read_to_string(&external).unwrap(),
+            "pre-existing",
+            "{case}"
+        );
+        if case == "owned" {
+            assert!(status.contains("removed"), "{status}");
+            assert!(!root.join("vpn").exists() && !new.exists());
+        } else {
+            assert!(status.contains("removal blocked"), "{case}: {status}");
+            assert!(root.join("vpn").exists() && new.exists());
+        }
+    }
+}

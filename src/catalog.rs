@@ -2090,7 +2090,7 @@ impl App {
         self.check_out_installers(values)?;
         let doc = self.doc_here(values);
         self.require_approved()?;
-        let owned = self.can_claim(&doc);
+        let owned = self.claimable_resources(&doc);
         crate::engine::run(&doc, false, report)?;
         self.require_installed(&doc)?;
         let state = self.state_dir(values);
@@ -2108,7 +2108,7 @@ impl App {
             Some(held) => held.commit.clone(),
             None => collection.head()?,
         };
-        self.save_removal(&commit, values, owned);
+        self.save_removal(&commit, values, owned)?;
         crate::versions::installed(&state, &self.key(), &commit, held)
     }
 
@@ -2357,13 +2357,13 @@ impl App {
         let earlier = self.earlier(&version, values)?;
         let doc = earlier.doc_here(values);
         self.require_approved()?;
-        let owned = self.can_claim(&doc);
+        let owned = earlier.claimable_resources(&doc);
         crate::engine::run(&doc, false, report)?;
         earlier.require_installed(&doc)?;
         let state = self.state_dir(values);
         crate::options::remember(&state, &self.key(), values)?;
         let held = crate::versions::Held { commit: version.commit.clone(), chosen: true, date: Some(version.date.clone()), ..Default::default() };
-        self.save_removal(&version.commit, values, owned);
+        self.save_removal(&version.commit, values, owned)?;
         crate::versions::installed(&state, &self.key(), &version.commit, Some(held))
     }
 
@@ -2458,13 +2458,13 @@ impl App {
         let earlier = self.earlier(&version, values)?;
         let doc = earlier.doc_here(values);
         self.require_approved()?;
-        let owned = self.can_claim(&doc);
+        let owned = earlier.claimable_resources(&doc);
         crate::engine::run(&doc, false, report)?;
         earlier.require_installed(&doc)?;
         crate::options::remember(&state, &self.key(), values)?;
         let failed = collection.blob("HEAD", &relative).unwrap_or_default();
         let held = crate::versions::Held { commit: version.commit.clone(), failed, ..Default::default() };
-        self.save_removal(&version.commit, values, owned);
+        self.save_removal(&version.commit, values, owned)?;
         crate::versions::installed(&state, &self.key(), &version.commit, Some(held))
     }
 
