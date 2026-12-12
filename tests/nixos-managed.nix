@@ -104,7 +104,8 @@ in pkgs.testers.runNixOSTest {
     refused("org/declare", "profile-only")
 
     # The running, authorized command may finish. The restart waits for its reply.
-    machine.succeed("systemd-run --unit=overlap /bin/sh -c 'su - alice -c \"furnish install old/barrier\" && touch /run/answered'")
+    # Give the transient unit the driver shell’s NixOS paths for su and touch.
+    machine.succeed("systemd-run --unit=overlap --setenv=PATH /bin/sh -c 'su - alice -c \"furnish install old/barrier\" && touch /run/answered'")
     machine.wait_for_file("/run/entered", timeout=60)
     old = machine.succeed("systemctl show -p InvocationID --value furnish").strip()
     activate(second)
