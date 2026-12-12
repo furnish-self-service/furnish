@@ -1,26 +1,34 @@
 # A second complete, prebuilt NixOS generation, activated by an external driver.
 { pkgs, furnish }:
 let
-  # A tiny flake with no registry or network inputs. Keep the builder and coreutils
-  # in its closure, including in the VM's sandbox. Same version, different payload.
-  source = label: pkgs.writeTextDir "flake.nix" ''
-    {
-      outputs = { self }: {
-        packages.x86_64-linux.greeting = derivation {
-          name = "greeting-1.0";
-          version = "1.0";
-          system = "x86_64-linux";
-          builder = builtins.appendContext "${pkgs.bash}/bin/bash" { "${pkgs.bash}".path = true; };
-          args = [ "-c" (builtins.appendContext ${"''"}
-            ${pkgs.coreutils}/bin/mkdir -p "$out/bin"
-            echo '#!${pkgs.bash}/bin/bash' > "$out/bin/greeting"
-            echo 'echo ${label}' >> "$out/bin/greeting"
-            ${pkgs.coreutils}/bin/chmod +x "$out/bin/greeting"
-          ${"''"} { "${pkgs.coreutils}".path = true; }) ];
-        };
+  # Build both packages on the test host. Each offline flake references the
+  # actual derivation and its output, so the VM imports both with the system
+  # closure. Only a profile install makes the command available to Alice.
+  source = label:
+    let
+      greeting = pkgs.writeTextFile {
+        name = "greeting-1.0";
+        destination = "/bin/greeting";
+        executable = true;
+        text = ''
+          #!${pkgs.runtimeShell}
+          echo ${label}
+        '';
       };
-    }
-  '';
+    in pkgs.writeTextDir "flake.nix" ''
+      {
+        outputs = { self }: {
+          packages.x86_64-linux.greeting = {
+            type = "derivation";
+            name = "${greeting.name}";
+            version = "1.0";
+            system = "x86_64-linux";
+            drvPath = "${builtins.unsafeDiscardOutputDependency greeting.drvPath}";
+            outPath = "${greeting}";
+          };
+        };
+      }
+    '';
   app = type: properties: pkgs.writeText "app.json" (builtins.toJSON {
     resources = [{ inherit type properties; name = "step"; }];
   });
@@ -95,11 +103,10 @@ in pkgs.testers.runNixOSTest {
     first = machine.succeed("readlink -f /run/current-system").strip()
     second = machine.succeed(f"readlink -f {first}/specialisation/next").strip()
     machine.succeed(f"nix-env -p {profile} --set {first}")
-    # Stage both approved closures before the workstation changes generation.
-    # Keep them rooted outside the profile so upgrades and rollback run offline.
+    # Verify both pins can be realized without a builder or a substituter.
     machine.succeed(
-        "nix build --offline --no-use-registries --out-link /run/approved-before path:${source "before"}#greeting",
-        "nix build --offline --no-use-registries --out-link /run/approved-after path:${source "after"}#greeting",
+        "nix build --offline --max-jobs 0 --no-link path:${source "before"}#greeting",
+        "nix build --offline --max-jobs 0 --no-link path:${source "after"}#greeting",
     )
     assert "profile install" in alice("furnish install greeting --dry-run")
     alice("furnish install greeting")
