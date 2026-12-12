@@ -583,7 +583,11 @@ fn run(command: Command) -> Result<()> {
         }
         Command::NixosResource(_) => unreachable!("run before anything else"),
         Command::List => list(),
-        Command::HealthCheck => furnish::health::tick(),
+        Command::HealthCheck => {
+            furnish::health::tick()?;
+            for notice in catalog::revocation::notices() { println!("! {notice}"); }
+            Ok(())
+        }
         Command::Login { endpoint } => {
             let origin = endpoint_origin(&endpoint)?;
             let description = furnish::endpoint::discover(&origin)?;
@@ -867,6 +871,7 @@ fn self_update(check_only: bool) -> Result<()> {
 }
 
 fn list() -> Result<()> {
+    for notice in catalog::revocation::notices() { println!("! {notice}"); }
     let apps = catalog::all_apps()?;
     if apps.is_empty() {
         println!("No apps yet. Add a collection with `furnish collection add <git-url>`.");
@@ -1479,6 +1484,7 @@ fn chosen_dependencies(app: &catalog::App, with: &[String], without: &[String]) 
 
 /// Install the app's chosen dependencies first (theirs with their defaults), then the app.
 fn install_with_dependencies(app: &catalog::App, with: &[String], without: &[String], path: &mut Vec<String>) -> Result<()> {
+    app.require_approved()?;
     if path.contains(&app.id) {
         anyhow::bail!("dependencies form a cycle: {} → {}", path.join(" → "), app.id);
     }

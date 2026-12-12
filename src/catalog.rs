@@ -13,6 +13,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 mod release;
+pub mod revocation;
 pub use release::{AppChange, Change, CollectionPreview, ReviewedRevisions, StepChange};
 mod tracking;
 mod status_cache;
@@ -522,7 +523,13 @@ pub fn ensure_presets() -> Vec<String> {
         if presets.iter().all(|p| is_preset(&presets, &p.name, &preset_dir().join(&p.name))) {
             return problems;
         }
-        problems.extend(crate::service::ensure_presets().unwrap_or_else(|err| vec![format!("{err:#}")]));
+        // This runs on startup and before ordinary commands. An explicit endpoint
+        // addition still reports the refusal to the user in add_endpoint.
+        match crate::service::ensure_presets() {
+            Ok(messages) => problems.extend(messages),
+            Err(err) if err.is::<crate::service::Refused>() => {}
+            Err(err) => problems.push(format!("{err:#}")),
+        }
         return problems;
     }
     for preset in &presets {
@@ -1836,6 +1843,7 @@ impl App {
     /// A checkout held by the user may delegate only a step the current preset still authorizes.
     pub(crate) fn apply_nixos_step(&self, request: &crate::nixos_apps::ServiceStep) -> Result<()> {
         let _operation = crate::health::operation_lock()?;
+        self.require_approved()?;
         let collection = self.collection_handle();
         let _lock = collection.lock()?;
         collection.verify(&collection.head()?)?;
@@ -1885,6 +1893,7 @@ impl App {
     /// declaration under the same cross-process lock used by installation/removal.
     pub(crate) fn health_check_here(&self, allow_repair: bool) -> Result<Vec<crate::health::CheckEvent>> {
         let Some(_operation) = crate::health::try_operation_lock()? else { return Ok(vec![]) };
+        if self.revoked().is_some() { return Ok(vec![]) }
         let collection = self.collection_handle();
         let collection_lock = collection.lock()?;
         let key = self.key();
@@ -1923,6 +1932,12 @@ impl App {
     }
 
     pub fn check(&self) -> Result<crate::engine::Check> {
+        if let Some(reason) = self.revoked() {
+            return Ok(crate::engine::Check {
+                status: crate::engine::Status::Blocked, reason: Some(format!("revoked: {reason}")),
+                running_apps: vec![], removable: false, required: None, external: None, zero_install_updates: None,
+            });
+        }
         let mut check = crate::engine::check(&self.doc_for(&self.installed_values()))?;
         // Held at an earlier version that offers nothing acceptable: the current version may.
         if self.held.is_some() && check.required.as_ref().is_some_and(|r| r.target.is_none()) {
@@ -1953,6 +1968,7 @@ impl App {
         if uninstall {
             self.require_removable(&doc)?;
         }
+        self.require_approved()?;
         crate::engine::plan(&doc, uninstall)
     }
 
@@ -2034,6 +2050,7 @@ impl App {
 
     /// Install with these values: through the furnish service, or here.
     fn install_values(&self, values: serde_json::Map<String, Value>, which: Which, report: impl FnMut(crate::engine::Progress)) -> Result<()> {
+        self.require_approved()?;
         self.require_answers()?;
         if self.remote(&values) {
             let install_into = crate::nixos_apps::own_install_into();
@@ -2044,6 +2061,7 @@ impl App {
 
     pub fn install_here(&self, values: &serde_json::Map<String, Value>, which: Which, report: impl FnMut(crate::engine::Progress)) -> Result<()> {
         let _operation = crate::health::operation_lock()?;
+        self.require_approved()?;
         let collection = self.collection_handle();
         let _lock = collection.lock()?;
         // The checkout may have changed since furnish verified it: only install a signed one.
@@ -2071,6 +2089,8 @@ impl App {
     pub fn install_with(&self, values: &serde_json::Map<String, Value>, report: impl FnMut(crate::engine::Progress)) -> Result<()> {
         self.check_out_installers(values)?;
         let doc = self.doc_here(values);
+        self.require_approved()?;
+        let owned = self.can_claim(&doc);
         crate::engine::run(&doc, false, report)?;
         self.require_installed(&doc)?;
         let state = self.state_dir(values);
@@ -2088,6 +2108,7 @@ impl App {
             Some(held) => held.commit.clone(),
             None => collection.head()?,
         };
+        self.save_removal(&commit, values, owned);
         crate::versions::installed(&state, &self.key(), &commit, held)
     }
 
@@ -2335,11 +2356,14 @@ impl App {
         self.acceptable(&version, None, &self.current()?, values, &mut BTreeMap::new())?;
         let earlier = self.earlier(&version, values)?;
         let doc = earlier.doc_here(values);
+        self.require_approved()?;
+        let owned = self.can_claim(&doc);
         crate::engine::run(&doc, false, report)?;
         earlier.require_installed(&doc)?;
         let state = self.state_dir(values);
         crate::options::remember(&state, &self.key(), values)?;
         let held = crate::versions::Held { commit: version.commit.clone(), chosen: true, date: Some(version.date.clone()), ..Default::default() };
+        self.save_removal(&version.commit, values, owned);
         crate::versions::installed(&state, &self.key(), &version.commit, Some(held))
     }
 
@@ -2433,11 +2457,14 @@ impl App {
         }
         let earlier = self.earlier(&version, values)?;
         let doc = earlier.doc_here(values);
+        self.require_approved()?;
+        let owned = self.can_claim(&doc);
         crate::engine::run(&doc, false, report)?;
         earlier.require_installed(&doc)?;
         crate::options::remember(&state, &self.key(), values)?;
         let failed = collection.blob("HEAD", &relative).unwrap_or_default();
         let held = crate::versions::Held { commit: version.commit.clone(), failed, ..Default::default() };
+        self.save_removal(&version.commit, values, owned);
         crate::versions::installed(&state, &self.key(), &version.commit, Some(held))
     }
 
@@ -2452,11 +2479,13 @@ impl App {
             return crate::service::run(&crate::service::Request::Uninstall { app: self.key() }, report);
         }
         let _operation = crate::health::operation_lock()?;
+        self.require_approved()?;
         let _lock = self.collection_handle().lock()?;
         let state = self.state_dir(&values);
         self.remove_with(&values, report)?;
         crate::package_receipts::forget(&state, &self.key(), &self.package_scope)?;
         crate::versions::forget(&state, &self.key())?;
+        revocation::forget(&self.key())?;
         crate::options::forget(&state, &self.key())
     }
 
@@ -2468,6 +2497,7 @@ impl App {
     }
 
     fn reinstall_unreported(&self, mut report: impl FnMut(crate::engine::Progress)) -> Result<()> {
+        self.require_approved()?;
         self.require_answers()?;
         let (old, new) = (self.installed_values(), self.current_values());
         // Removal follows the installed owner. After that receipt is cleared, the
@@ -2488,6 +2518,7 @@ impl App {
 
     pub fn reinstall_with(&self, values: &serde_json::Map<String, Value>, mut report: impl FnMut(crate::engine::Progress)) -> Result<()> {
         let _operation = crate::health::operation_lock()?;
+        self.require_approved()?;
         let collection = self.collection_handle();
         let _lock = collection.lock()?;
         collection.verify(&collection.head()?)?;
@@ -2497,6 +2528,7 @@ impl App {
         self.remove_with(&old, &mut report)?;
         crate::package_receipts::forget(&state, &self.key(), &self.package_scope)?;
         crate::options::forget(&state, &self.key())?;
+        revocation::forget(&self.key())?;
         self.install_with(values, report)
     }
 }

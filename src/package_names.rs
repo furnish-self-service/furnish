@@ -454,7 +454,10 @@ fn native_backend(props: &Value, name: &str, manager: Option<&str>) -> Result<Co
             }
         }
     }
-    backend.env_remove("FURNISH_LOCAL_FLAKE");
+    backend.env_remove("FURNISH_LOCAL_FLAKE").env_remove("FURNISH_PINNED_SOURCE");
+    if manager == Some("nix") && let Some(source) = crate::nix_policy::Policy::read()?.source(props)? {
+        backend.env("nixpkgs", source).env("FURNISH_PINNED_SOURCE", "1");
+    }
     if manager == Some("nix") && props["flake"].is_string() {
         backend.env("nixpkgs", crate::catalog::flake::reference(props)?);
         backend.env("FURNISH_LOCAL_FLAKE", "1");

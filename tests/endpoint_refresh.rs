@@ -265,7 +265,11 @@ fn service_updates_from_its_own_fresh_or_last_valid_endpoint_description() {
         "id_token":"id","access_token":"access","refresh_token":"refresh","expires_at":4_000_000_000u64
     }).to_string()).unwrap();
     let policy = root.join("policy.json");
-    fs::write(&policy, json!({"service":{},"endpoints":[origin]}).to_string()).unwrap();
+    // Authorize this test account to set up and refresh the shared checkout.
+    let group = Command::new("id").arg("-gn").output().unwrap();
+    assert!(group.status.success());
+    let group = String::from_utf8(group.stdout).unwrap();
+    fs::write(&policy, json!({"service":{"allowedGroup":group.trim()},"endpoints":[origin]}).to_string()).unwrap();
     *doc.lock().unwrap() = Some(description("main").to_string());
     let socket = root.join("service.sock");
     let mut service = Service(Command::new(env!("CARGO_BIN_EXE_furnish")).arg("service")

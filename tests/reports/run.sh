@@ -164,6 +164,13 @@ unnamed=$(jq -r '.panels[] | select(.type == "table") | .title as $t
     | .targets[] | "Value #\(.refId)" | select(. as $v | $renamed | index($v) | not) | "\($t): \(.)"' "$dashboard")
 [ -z "$unnamed" ] && ok "every table names its value columns" || bad "table columns without a name: $unnamed"
 
+# Two independently attributed users can share one machine's resource ID.
+for user in alice bob; do
+    report fleet-17 0.10.0 "$(op revocation succeeded acme/demo c0ffee1)" | jq -sc -f "$here/otlp.jq" | otlp "$user@myorg.tld" || bad "managed report rejected"
+done
+shared() { [ "$(loki 'count(sum by (user_email) (count_over_time({service_name="furnish",event="revocation"} | device_id="fleet-17" [10m])))')" = "=2" ]; }
+wait_for 30 shared && ok "managed device with two users" || bad "missing device or user attribution"
+
 # Made-up values in the fields Loki uses as labels: each new value would be a new stream, and Loki
 # refuses reports once there are too many. They are stored, with "other" as label.
 made_up=$(i=0; while [ $i -lt 200 ]; do
@@ -176,7 +183,7 @@ wait_for 30 others && ok "reports with made-up event and outcome are stored unde
     || bad "made-up reports: $(loki 'sum by (event, outcome) (count_over_time({service_name="furnish"}[10m]))')"
 events=$(curl -s "$loki/loki/api/v1/label/event/values" | jq -r '.data | sort | join(" ")')
 outcomes=$(curl -s "$loki/loki/api/v1/label/outcome/values" | jq -r '.data | sort | join(" ")')
-[ "$events" = "collectionUpdate fallback install inventory other reinstall requirement uninstall update" ] && ok "event labels: $events" || bad "event labels: $events"
+[ "$events" = "collectionUpdate fallback install inventory other reinstall requirement revocation uninstall update" ] && ok "event labels: $events" || bad "event labels: $events"
 [ "$outcomes" = "acceptable cancelled failed noneOffered notAcceptable other reported succeeded unknown" ] && ok "outcome labels: $outcomes" || bad "outcome labels: $outcomes"
 streams=$(curl -s -G "$loki/loki/api/v1/series" --data-urlencode 'match[]={service_name="furnish"}' | jq '.data | length')
 [ "$streams" -le 40 ] && ok "Loki streams: $streams" || bad "Loki streams: $streams, want at most 40"

@@ -38,10 +38,10 @@ Each report is one log record. furnish sets the time it happened, the severity (
 |---|---|
 | `service.name`, `service.version` | `furnish` and its version (resource) |
 | `os.type`, `os.version` | `windows`, `darwin` or `linux`, and the system's version (resource) |
-| `device.id` | A random ID furnish created for this user on this computer (resource) |
+| `device.id` | The machine policy ID or a random ID for this user on this computer (resource) |
 | `host.name` | The computer's name, only with `reportHostname: true` (resource) |
 | `user.email` | The signed-in user's e-mail address, added by the receiver from the proxy's header |
-| `furnish.event` | `install`, `update`, `uninstall`, `reinstall`, `fallback`, `collectionUpdate`, `requirement`, `inventory` or `check` |
+| `furnish.event` | `install`, `update`, `uninstall`, `reinstall`, `fallback`, `collectionUpdate`, `requirement`, `inventory`, `revocation` or `check` |
 | `furnish.outcome` | `succeeded`, `failed`, `cancelled`; `reported` for an inventory; for a requirement `notAcceptable` (the installed version isn't acceptable, an acceptable one is offered), `noneOffered` (no acceptable version is offered), `unknown` (furnish can't read the installed version, for example of a program installed outside furnish) or `acceptable` (acceptable again); for a health check `failed`, `repaired` or `repairFailed` |
 | `furnish.app`, `furnish.collection` | The app (`collection/app`) and its collection |
 | `furnish.collection.commit` | The collection's commit the app was installed from, or a collection update went to |
@@ -58,3 +58,9 @@ Health checks report each due failed test and each repair outcome (`repairFailed
 Loki, in the endpoint's reports add-on, makes labels of `furnish.event` and `furnish.outcome` and files values other than these under `other`, because a client could otherwise create so many streams that Loki stops taking reports.
 
 Reports about the software people install are personal data, and in Germany a works council has a say before they are collected (§ 87 (1) 6 BetrVG). `errors` without host names collects the least that helps fix broken apps. To send reports without user names, remove the line that sets `X-Furnish-User` from the proxy's configuration.
+
+## Machine identity
+
+Set `"reportingDeviceId": "fleet-0042"` at the top level of [device policy](policies.md) to use one opaque inventory identifier across users. Deploy the same value to every session. Use 1–128 ASCII letters, digits, dots, underscores or hyphens, beginning with a letter or digit. Choose a unique, nonpersonal value. User settings and endpoint defaults cannot override it. Missing or invalid values use the existing random per-user ID. Removing policy restores that ID.
+
+The client records the current ID when it queues each event, including service-backed operations. Changing policy affects future events only. Queued reports retain their original ID. Endpoint scoping, authenticated user attribution, hostname privacy, offline retry and reporting level still apply. A shared ID enables cross-session correlation, which can affect privacy. It provides no cryptographic device authentication. No hardware identifiers or new credentials are collected.

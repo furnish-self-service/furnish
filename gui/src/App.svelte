@@ -18,6 +18,16 @@
   import { t, terror, formatTime, lang } from './lib/i18n.svelte';
   import { createHistory } from './lib/history';
 
+  import { revocationNotices } from './lib/api';
+
+  let withdrawals = $state<string[]>([]);
+  $effect(() => {
+    const refresh = () => revocationNotices().then(rows => { withdrawals = rows; }).catch(() => {});
+    void refresh();
+    const timer = setInterval(refresh, 60_000);
+    return () => clearInterval(timer);
+  });
+
   start();
   $effect(() => {
     // Local package replacements are independent of the release feed and its schedule.
@@ -219,6 +229,9 @@
       </div>
     {/if}
     <SignInBanner />
+    {#each withdrawals as notice}
+      <div class="restart-banner" role="status">{notice}</div>
+    {/each}
     {#if view.page === 'collections'}
       <Collections />
     {:else if view.page === 'settings'}

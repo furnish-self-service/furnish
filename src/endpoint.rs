@@ -656,7 +656,8 @@ fn auto_installed_path() -> PathBuf {
 /// app the user uninstalled stays uninstalled.
 pub fn auto_install_pending() -> Vec<String> {
     let done: Vec<String> = fs::read_to_string(auto_installed_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    crate::policy::load().auto_install.into_iter().filter(|a| !done.contains(a)).collect()
+    let policy = crate::policy::load();
+    policy.auto_install.into_iter().filter(|a| !done.contains(a) && !policy.revoked_apps.contains_key(a)).collect()
 }
 
 /// Remember that an app was installed automatically (or was already there).

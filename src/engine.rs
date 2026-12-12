@@ -618,6 +618,14 @@ pub fn check(doc: &Value) -> Result<Check> {
     Ok(Check { running_apps, status: classify(&states), reason: None, removable, external, zero_install_updates, required })
 }
 
+/// A partial installation must never be treated as wholly absent for ownership.
+pub(crate) fn all_absent(doc: &Value) -> Result<bool> {
+    let _guard = shared();
+    let Some(doc) = applicable(doc) else { return Ok(false) };
+    let states = test(&doc)?;
+    Ok(!states.is_empty() && states.iter().all(|s| !exists(&s.actual)))
+}
+
 fn running_for_changes(tested: &[Tested]) -> Result<Vec<String>> {
     let mut names = std::collections::BTreeSet::new();
     for state in tested.iter().filter(|state| !state.ok) {

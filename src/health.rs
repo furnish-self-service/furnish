@@ -206,7 +206,7 @@ pub(crate) fn run_app(app: &crate::catalog::App, doc: &Value, revision: &str, en
         // respect both the caller's opt-out and the service owner's effective settings.
         match check_one(&path, spec, now, |reserve| {
             crate::engine::health_step(doc, &name, &mut || {
-                if !allow_repair || !crate::settings::auto_repair_allowed(&key) { return Ok(false); }
+                if app.revoked().is_some() || !allow_repair || !crate::settings::auto_repair_allowed(&key) { return Ok(false); }
                 reserve()
             })
         }) {
@@ -221,6 +221,7 @@ pub(crate) fn run_app(app: &crate::catalog::App, doc: &Value, revision: &str, en
 
 /// Called from a single native desktop worker. No notifications, no full-app install or fallback.
 pub fn tick() -> Result<()> {
+    crate::catalog::revocation::tick()?;
     for app in crate::catalog::all_apps()? {
         if app.recorded_values().is_none() || specs(&app.doc)?.is_empty() { continue }
         match app.health_check() {

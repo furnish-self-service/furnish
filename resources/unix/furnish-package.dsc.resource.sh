@@ -227,6 +227,10 @@ use_nix() {
     ref=${nixpkgs:-nixpkgs}
     flake_lock_flag=
     [ "${FURNISH_LOCAL_FLAKE:-}" != 1 ] || flake_lock_flag=--no-write-lock-file
+    if [ "${FURNISH_PINNED_SOURCE:-}" = 1 ]; then
+        flake_lock_flag="--no-update-lock-file --no-use-registries"
+        source_description="machine pin"
+    fi
     personal=${HOME:-/nonexistent}/.nix-profile
     xdg=${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/nix
     if [ -e "$xdg/profile" ] && { [ ! -e "$personal" ] || [ "$(nix config show use-xdg-base-directories 2>/dev/null)" = true ]; }; then
@@ -262,6 +266,15 @@ use_nix() {
                 cant_remove="$subject is installed in the other Nix profile ($other_path): remove it there"
             fi
         fi
+    }
+    # An unresolved pin cannot be treated as an up-to-date profile or a
+    # successful preview. A plain ownership probe and removal need no source.
+    check_offer() {
+        [ "${FURNISH_PINNED_SOURCE:-}" = 1 ] && [ -z "$declared_by" ] || return 0
+        [ "$1" != get ] || [ -n "$reportVersions" ] || return 0
+        pinned_version=$(nix eval $flake_lock_flag --raw "$ref#$name" --apply 'p: if p ? outPath then p.version or "" else throw "expected a package"') ||
+            fail 14 "could not resolve $name from the pinned Nix source"
+        [ -n "$pinned_version" ] || [ -z "$reportVersions" ] || fail 14 "no version for $name in the pinned source"
     }
     # Where it comes from: nixos, home-manager or profile (nix profile, the user's or the shared one).
     extra_state() {
@@ -302,20 +315,23 @@ use_nix() {
     }
     do_remove() { run_step nix profile remove $profile "$entry" && refresh_profile; }
     # Not `nix profile upgrade`: it re-resolves the reference installed from, not the current one.
-    do_upgrade() {
-        if [ "${FURNISH_LOCAL_FLAKE:-}" = 1 ]; then
-            # Source drift can also be a broken expression or a failed build. Keep the
-            # working profile entry until Nix has built the replacement.
-            run_step nix build --no-link "$flake_lock_flag" "$ref#$name" || return $?
-        fi
-        do_remove && do_install
-    }
+    # Stage both changes in a private profile. Even a build or a file conflict
+    # during the second step leaves the active generation and all its entries intact.
+    stage_upgrade() (
+        before=$(readlink -f "$profile_path") || exit 1
+        stage=$(mktemp -d) || exit 1
+        trap 'rm -rf "$stage"' EXIT
+        run_step nix-env --profile "$stage/profile" --set "$before" &&
+            run_step nix profile remove --profile "$stage/profile" "$entry" &&
+            run_step nix profile install $flake_lock_flag --profile "$stage/profile" "$ref#$name" &&
+            [ -n "$(version_in "$stage/profile")" ] &&
+            [ "$(readlink -f "$profile_path")" = "$before" ] &&
+            run_step nix-env $profile --set "$(readlink -f "$stage/profile")"
+    )
+    do_upgrade() { stage_upgrade && refresh_profile; }
     install_desc="nix profile install${flake_lock_flag:+ $flake_lock_flag}${profile:+ $profile} $ref#$name"
     remove_desc="nix profile remove${profile:+ $profile} $entry"
-    upgrade_desc="$remove_desc && $install_desc"
-    if [ "${FURNISH_LOCAL_FLAKE:-}" = 1 ]; then
-        upgrade_desc="nix build --no-link $flake_lock_flag $ref#$name && $upgrade_desc"
-    fi
+    upgrade_desc="stage replacement of $entry with $ref#$name, then nix-env${profile:+ $profile} --set <new profile>"
     # The version in the referenced nixpkgs, if it differs from the installed one. None for a
     # declared package: it moves with the configuration's inputs.
     newer_version() {
@@ -327,6 +343,13 @@ use_nix() {
     # records the immutable NAR hash Nix installed; prefetch computes the current folder hash.
     source_changed_result=
     source_changed() {
+        if [ "${FURNISH_PINNED_SOURCE:-}" = 1 ]; then
+            [ -z "$declared_by" ] && [ -n "$profile_version" ] || return 1
+            result=$("${FURNISH_EXE:-furnish}" dsc-resource nix-profile-source "$profile_path/manifest.json" "$name" "$ref") ||
+                fail 10 "could not verify the installed source for $name"
+            [ "$result" = changed ]
+            return
+        fi
         [ "${FURNISH_LOCAL_FLAKE:-}" = 1 ] && [ -z "$declared_by" ] && [ -n "$profile_version" ] &&
             [ -f "$profile_path/manifest.json" ] || return 1
         if [ -z "$source_changed_result" ]; then
@@ -341,6 +364,7 @@ use_nix() {
     latest_version() { [ -n "$declared_by" ] || nix_available; }
     # The version in the referenced nixpkgs.
     nix_available() {
+        if [ "${pinned_version+set}" = set ]; then echo "$pinned_version"; return; fi
         # Offline, say, the check fails: the app counts as up to date, and the activity log says why.
         # Errors go to a private file (mktemp: random name, only ours), warnings on success are dropped.
         err=$(mktemp) || return 0

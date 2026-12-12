@@ -169,7 +169,8 @@ fn paths(source: &Value, verify_checkout: bool) -> Result<BTreeMap<String, Scrip
                     .is_some_and(|n| n.starts_with(".preview-") || (matches!(n.len(), 40 | 64) && n.bytes().all(|c| c.is_ascii_hexdigit())))
         };
         ensure!(
-            dir == current.dir.canonicalize()? || in_versions(catalog::data_dir()) || in_versions(catalog::system_dir()),
+            dir == current.dir.canonicalize()? || in_versions(catalog::data_dir()) || in_versions(catalog::system_dir())
+                || catalog::revocation::script_snapshot(&collection, &dir),
             "package manager source does not belong to the preset collection '{collection}'"
         );
     }

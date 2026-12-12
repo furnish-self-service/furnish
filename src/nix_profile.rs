@@ -29,6 +29,13 @@ fn installed<'a>(state: &'a Value, name: &str) -> Result<Option<&'a str>> {
     Ok(Some(store_names(e).find_map(|s| name_version(s).1).unwrap_or("?")))
 }
 
+/// Compare immutable policy references even if the package version did not change.
+pub(crate) fn source_matches(manifest: &Path, name: &str, source: &str) -> Result<bool> {
+    let state = serde_json::from_slice(&std::fs::read(manifest)?)?;
+    let Some(entry) = element(&state, name)? else { return Ok(false) };
+    Ok(entry["originalUrl"].as_str().or_else(|| entry["originalUri"].as_str()) == Some(source))
+}
+
 /// Compare the source Nix locked in this profile with the hash of the collection folder.
 pub(crate) fn flake_matches(manifest: &Path, name: &str, prefetch: &Value) -> Result<bool> {
     let wanted = prefetch["hash"].as_str().context("missing local flake content hash")?;

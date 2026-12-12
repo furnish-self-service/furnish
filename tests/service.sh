@@ -180,6 +180,7 @@ cat > /etc/furnish/policy.json <<JSON
 {"collections": {"preset": [{"name": "org", "url": "/srv/org"}], "usersCanAdd": false,
                  "trustedKeys": ["$(cat /root/signing.pub)"]},
  "service": {"allowedGroup": "staff"},
+ "reportingDeviceId": "workstation-17",
  "parameters": {"org": {"role": {"value": "developer"}}}}
 JSON
 
@@ -209,6 +210,7 @@ perl -MIO::Socket::UNIX -MTime::HiRes=time -e '
 idle=$!
 
 echo "== a member of the allowed group installs system-wide"
+as alice furnish settings --reporting all >/dev/null
 as alice furnish install hyperfine || { cat /tmp/service.log; fail "alice couldn't install"; }
 [ -f /var/fake-pkgs/hyperfine ] || fail "not installed"
 as alice furnish list | grep "✓  hyperfine" >/dev/null || fail "alice doesn't see it installed"
@@ -265,8 +267,8 @@ echo "$out" | grep -q "aren't allowed" || fail "unexpected refusal: $out"
 [ -f /var/fake-pkgs/hyperfine ] || fail "removed anyway"
 
 echo "== requests can't smuggle in options or apps from elsewhere"
-raw() {  # send one raw request as alice, print the last answer line
-    as alice perl -MIO::Socket::UNIX -e '
+raw() {  # send one raw request as the given user (default alice), print the last answer line
+    as "${2:-alice}" perl -MIO::Socket::UNIX -e '
         my $s = IO::Socket::UNIX->new(Peer => "/run/furnish.sock") or die "connect: $!";
         print $s "$ARGV[0]\n"; my $last; $last = $_ while <$s>; print $last' "$1"
 }
@@ -361,18 +363,28 @@ echo "# unsigned" >> /srv/org/apps/hyperfine.dsc.yaml
 git -C /srv/org commit -q -a --no-gpg-sign -m unsigned
 if out=$(as alice furnish collection update org --dry-run 2>&1); then fail "preview accepted an unsigned commit"; fi
 echo "$out" | grep -q "isn't signed" || fail "unexpected preview error: $out"
-if out=$(as bob furnish collection update org --dry-run 2>&1); then fail "preview accepted an unsigned commit for bob"; fi
-echo "$out" | grep -q "details in its log" || fail "unexpected preview error for bob: $out"
 if out=$(as alice furnish collection update org 2>&1); then fail "unsigned commit accepted"; fi
 echo "$out" | grep -q "isn't signed" || fail "unexpected error: $out"
-echo "== users who may not install don't see why an update failed; the service's log does"
-if out=$(as bob furnish collection update org 2>&1); then fail "unsigned commit accepted for bob"; fi
-echo "$out" | grep -q "details in its log" || fail "unexpected error for bob: $out"
-if echo "$out" | grep -q "isn't signed"; then fail "bob sees the details: $out"; fi
-grep -q "isn't signed" /tmp/service.log || fail "details not in the service's log"
 [ "$(git -C /var/lib/furnish/collections/org rev-parse HEAD)" = "$old" ] || fail "moved to the unsigned commit"
 git -C /srv/org commit -q --amend -S -m signed
 candidate=$(git -C /srv/org rev-parse HEAD)
+echo "== unauthorized callers cannot fetch or apply even a valid signed update"
+refused() {
+    reply=$(raw "$1" bob)
+    echo "$reply" | grep -q "aren't allowed" || fail "expected authorization failure for $1, got $reply"
+}
+# A missing preset must not generate a recurring warning or be cloned on Bob's behalf.
+mv /var/lib/furnish/collections/org /var/lib/furnish/saved-org
+raw '{"ensurePresets":{"headers":{}}}' bob | grep -qx '"presetSetupDenied"' || fail "preset setup wasn't refused"
+as bob furnish list >/dev/null 2>/tmp/bob-list.err || fail "bob could not list apps"
+[ ! -s /tmp/bob-list.err ] || { cat /tmp/bob-list.err; fail "automatic setup warned on refusal"; }
+[ ! -e /var/lib/furnish/collections/org ] || fail "bob could set up the shared checkout"
+mv /var/lib/furnish/saved-org /var/lib/furnish/collections/org
+refused '{"versions":{"app":"org/hyperfine"}}'
+refused '{"previewCollection":{"collection":"org"}}'
+refused '{"update":{"collection":"org"}}'
+refused "{\"applyReviewed\":{\"collection\":\"org\",\"reviewed\":{\"current\":\"$old\",\"candidate\":\"$candidate\"}}}"
+[ "$(git -C /var/lib/furnish/collections/org rev-parse HEAD)" = "$old" ] || fail "bob advanced the service checkout"
 out=$(as alice furnish collection update org --dry-run) || fail "preview refused the signed commit"
 echo "$out" | grep -q "hyperfine: changed · recorded as installed" || fail "preview missed the service installation: $out"
 [ "$(git -C /var/lib/furnish/collections/org rev-parse HEAD)" = "$old" ] || fail "preview adopted the signed commit"
@@ -403,6 +415,18 @@ sed -i 's/"collectionSettings": {"org": {"chooseVersion": {"value": false, "lock
 echo "== uninstall through the service"
 as alice furnish uninstall hyperfine >/dev/null || fail "alice couldn't uninstall"
 [ ! -f /var/fake-pkgs/hyperfine ] || fail "still installed"
+
+echo "== machine identity and service-owned withdrawal after catalog deletion"
+as alice furnish install hyperfine
+grep '"event":"install"' /home/alice/.local/share/furnish/reports/queue.ndjson | grep -q '"device":"workstation-17"' || fail "wrong installation identity"
+sed -i 's/"service":/"revokedApps":{"org\/hyperfine":"withdrawn"}, "service":/' /etc/furnish/policy.json
+raw '{"install":{"app":"org/hyperfine","values":{}}}' | grep -q "withdrawn" || fail "revoked install accepted"
+git -C /srv/org rm -q apps/hyperfine.dsc.yaml
+git -C /srv/org commit -q -S -m withdraw
+as alice furnish collection update org
+as bob furnish health-check || fail "revocation check failed"
+[ ! -f /var/fake-pkgs/hyperfine ] || { cat /tmp/service.log; fail "service did not remove revoked app"; }
+grep '"event":"revocation"' "$queue" | grep '"device":"workstation-17"' | grep -q '"outcome":"succeeded"' || fail "missing withdrawal report"
 
 echo "== idle connections are closed"
 wait "$idle"

@@ -318,6 +318,11 @@ fn collection_info(c: &catalog::Collection) -> anyhow::Result<CollectionInfo> {
 }
 
 #[tauri::command]
+fn revocation_notices() -> Vec<String> {
+    catalog::revocation::notices()
+}
+
+#[tauri::command]
 async fn list_apps() -> CmdResult<Vec<AppInfo>> {
     blocking(|| Ok(catalog::all_apps()?.iter().map(app_info).collect())).await
 }
@@ -1005,6 +1010,7 @@ fn main() -> std::process::ExitCode {
             auto_install_done,
             pending_link,
             list_apps,
+            revocation_notices,
             list_kits,
             app_status,
             install,

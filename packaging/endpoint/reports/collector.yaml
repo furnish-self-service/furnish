@@ -19,7 +19,7 @@ processors:
           # the time the report arrived.
           - set(time, Now()) where time > Now()
           - set(attributes["event"], "other")
-          - set(attributes["event"], attributes["furnish.event"]) where IsMatch(attributes["furnish.event"], "^(install|update|uninstall|reinstall|fallback|collectionUpdate|inventory|requirement|check)$")
+          - set(attributes["event"], attributes["furnish.event"]) where IsMatch(attributes["furnish.event"], "^(install|update|uninstall|reinstall|fallback|collectionUpdate|inventory|requirement|revocation|check)$")
           - set(attributes["outcome"], "other")
           - set(attributes["outcome"], attributes["furnish.outcome"]) where IsMatch(attributes["furnish.outcome"], "^(succeeded|failed|cancelled|reported|notAcceptable|noneOffered|unknown|acceptable|repaired|repairFailed)$")
   # Loki makes labels only of resource attributes: move event and outcome there.

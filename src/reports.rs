@@ -49,7 +49,7 @@ impl std::fmt::Display for Level {
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
-    /// install, update, uninstall, reinstall, fallback, collectionUpdate, inventory, requirement or check.
+    /// install, update, uninstall, reinstall, fallback, collectionUpdate, inventory, requirement, revocation or check.
     pub event: &'static str,
     /// succeeded, failed or cancelled; `reported` for inventory; notAcceptable, noneOffered,
     /// unknown or acceptable for requirement; failed, repaired or repairFailed for check.
@@ -375,8 +375,22 @@ pub fn redact(text: &str) -> String {
     out
 }
 
-/// A random ID for this computer and user, kept in the data directory. Not derived from hardware.
+/// Capture the current machine identity at enqueue time. Never overwrite the
+/// user's random ID, so removing policy restores the previous identity.
+fn managed_id(value: &serde_json::Value) -> Option<&str> {
+    let id = value.as_str()?;
+    (matches!(id.len(), 1..=128) && id.as_bytes()[0].is_ascii_alphanumeric()
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))).then_some(id)
+}
+
 fn device_id() -> Result<String> {
+    let id = crate::policy::load_native().reporting_device_id;
+    if let Some(id) = managed_id(&id) {
+        return Ok(id.to_owned());
+    }
+    if !id.is_null() {
+        eprintln!("warning: invalid reportingDeviceId, using the local reporting ID");
+    }
     let path = dir().join("device-id");
     if let Ok(id) = fs::read_to_string(&path) {
         return Ok(id.trim().to_string());
