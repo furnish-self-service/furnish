@@ -697,6 +697,20 @@ jobs:
         if: inputs.stable
         run: gh release edit "v$(jq -er .version gui/src-tauri/tauri.conf.json)" --latest
 
+      - name: Refresh the website after stable promotion
+        if: inputs.stable
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+        run: |
+          # The website also checks for new releases independently. A notification
+          # failure must not invalidate a release that has already been published.
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::WEBSITE_DISPATCH_TOKEN is unset. The website will pick up the release on its next scheduled check."
+          elif ! gh workflow run pages.yml --repo furnish-self-service/furnish-self-service.github.io --ref main \
+              -f expected_version="$(jq -er .version gui/src-tauri/tauri.conf.json)"; then
+            echo "::warning::Could not notify the website. Check WEBSITE_DISPATCH_TOKEN. Scheduled discovery remains active."
+          fi
+
   repository:
     name: install from the repository on ${{ matrix.image }}
     needs: publish-packages
