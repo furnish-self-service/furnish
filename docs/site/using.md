@@ -7,46 +7,54 @@ group: Using Furnish
 
 ## Find an app
 
-Discover lists what your collections offer, starting with the apps they recommend for you. Installed and Updates narrow the list to installed apps and to apps with an update. The categories in the sidebar filter by topic. The search box matches names, descriptions and categories. It ignores accents and case, so "buro" finds "Büro", and it also finds texts in the fallback language.
+Open **Discover** to browse the catalog. Recommendations appear first. Filter by category or search by name, description or category. Search also checks the fallback language and ignores capitalization and accents, so `buro` finds “Büro”.
 
-A collection can ask a question when you add it, for example what you work on. furnish asks again at each start until you answer. Later closes the dialog; until you answer, the collection's apps show Answer first instead of Install.
+Choose **Installed** to see apps on your device or **Updates** to see which apps have newer versions.
+
+If the button says **Answer first**, answer the collection’s setup questions to enable **Install**. Choose **Later** to postpone setup. Furnish asks again the next time it starts.
 
 ## Sign in to your organization
 
-If your organization has a furnish address, furnish signs you in with your organization's account in the browser. When that sign-in expires, a banner asks you to sign in again; until then furnish can't fetch new apps or updates from your organization.
+Add your Furnish address in **Collections** and sign in with your work account in the browser. If you see a sign-in banner later, sign in again to resume catalog sync and updates.
 
-When your organization adds a collection to its address, furnish adds it the next time it updates the collections. A collection you removed stays removed; to get it back, add the address again.
+The next sync adds any new collections your organization publishes. To restore a collection you removed, add the Furnish address again.
 
-## An app's page
+<a id="an-app-39-s-page"></a>
 
-Click an app for its description, its source and what it sets up on this computer. Closed sections show details:
+## Preview an installation
 
-- Versions lists the app's versions from the collection's history, with the day of each. Install next to one installs that version (see [Earlier versions of an app](app-updates.md#earlier-versions-of-an-app)).
-- **Steps** previews the commands an install or uninstall would run and whether they need administrator rights. For a package, it shows which manager and package name furnish chose on this computer and why. When a condition skips a step, its explanation appears above the original DSC expression. You can select and copy the expression.
-- Activity log shows what the package manager printed during the last install.
-- DSC configuration shows the app's file in the collection.
+Select an app to see its source and what it will change on your device. Expand a section to inspect the details.
+
+- **Versions** lists the revisions you can install by date. See [Earlier versions](app-updates.md#earlier-versions-of-an-app).
+- **Steps** shows the commands, permissions, package manager and package name for this device. A skipped step includes the reason and the DSC expression you can copy.
+- **Activity log** shows package manager output from the last installation.
+- **DSC configuration** shows the source file from the collection.
 
 ![Thunderbird's page with the preview of its install step.](images/app-detail.webp)
 
 ## Install, update, uninstall
 
-While an app installs, its button shows the progress and a stop control. The first click stops after the current step; a second click stops the current step too. With Steps open, you see each step's start time, duration and result.
+Select **Install**, **Update** or **Uninstall** on the app page. Expand **Steps** to see the start time, duration and result for each step. Select Stop once to finish the current step before stopping, or twice to interrupt it.
 
-If a step needs administrator rights, your system asks for your password. Cancelling the password dialog cancels the install.
+If the system requests administrator credentials, canceling the prompt cancels the installation. On managed devices, IT can authorize the Furnish service to install approved apps for standard users.
 
-Some apps can't be uninstalled with furnish, for example a setting the collection doesn't say how to remove. Their page shows a note instead of the Uninstall button.
+### Why is Uninstall unavailable?
 
-Apps you installed without furnish, for example with npm or the vendor's installer, can show as installed outside furnish. furnish doesn't install them a second time, update them or uninstall them; the app's page shows where the program is. Uninstall such an app with what installed it.
+If the collection doesn’t define how to remove an app or setting, the app page explains why **Uninstall** is unavailable.
+
+If another tool installed the app, Furnish shows its location and leaves updates and removal to that tool. For example, uninstall an npm package with npm.
 
 If an app belongs to your NixOS or Home Manager configuration, its page identifies the package to edit. See [NixOS deployment](nixos.md) or [Home Manager](home-manager.md) for configuration paths and install targets.
 
-Installs run one at a time. **Activity** shows the current operation and the queue. Expand **Steps** to follow an app while it runs, or use ✕ to remove a waiting app from the queue.
+### Manage the installation queue
+
+Furnish runs one installation at a time. Open **Activity** to check progress. Expand **Steps** for details or select ✕ next to a queued app to cancel it.
 
 ![The Activity page: one install running, two waiting.](images/activity.webp)
 
 ## Options
 
-Some apps can be installed in more than one way, for example for all users or only for you. An app's page shows its options; the Collections page shows the options that apply to all apps of a collection. Your organization may set some of them. If you change an option of an installed app, its page offers Reinstall with these options.
+Open the app page to choose options such as installing for your account or for all users. Open **Collections** to set defaults across a collection. IT can lock some options. To apply changed options to an installed app, select **Reinstall with these options**.
 
 ![The Collections page with the example collection's options open.](images/collections.webp)
 

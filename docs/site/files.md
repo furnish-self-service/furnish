@@ -1,16 +1,29 @@
 ---
-title: Files and directories
+title: Manage files and settings
 order: 25
 group: Collection authors
 previous: collections
 ---
-# Files and directories
+# Manage files and settings
+
+Choose the smallest resource that owns the change. To add an SSH include, manage one line. To distribute a complete configuration file, manage the file.
+
+| Change | Resource |
+|---|---|
+| Copy a directory tree | [`Furnish/Directory`](#furnish-directory) |
+| Write a complete file | [`Furnish/File`](#furnish-file) |
+| Maintain a section in a shared file | [`Furnish/Block`](#furnish-block) |
+| Ensure a line exists | [`Furnish/Line`](#furnish-line) |
+| Update a structured setting | [`Furnish/Value`](#furnish-value) |
+| Apply a setting through a CLI | [`Furnish/Command`](commands.md) |
 
 ## Configuration
 
-Six resources set up configuration: folders, files, parts of files and settings that a tool applies itself. They work the same on Windows, macOS and Linux, so one step covers every system. Each of them can remove what it set up, so an app made of them needs no removal steps.
+The file resources work on Windows, macOS and Linux and include removal behavior. Review what each resource removes before deploying it to devices with existing configuration.
 
-Paths are absolute or start with `~/`, which resolves to the home folder of the account running the step. For the personal files in the examples below, set [`perUser: true`](app-steps.md#installing-for-one-person) on the app. Missing parent folders are created. A path that is a symbolic link is written through to its target. If the target can't be written, as with a file that Home Manager links from the Nix store, the step fails and names the file.
+Use an absolute path or a path starting with `~/`. Furnish resolves `~/` to the home directory of the account running the step. Set [`perUser: true`](app-steps.md#run-steps-in-the-user-account) when managing a user’s files.
+
+Furnish creates missing parent directories and follows symbolic links. If the target is read-only, such as a file in the Nix store managed by Home Manager, the step fails and reports the file path.
 
 The resources that write files have these properties in common:
 
@@ -40,9 +53,11 @@ Use executable names, such as `notes-desktop`, for processes visible to the acco
 
 On Linux, some packages start a shared `electron` or `electron<major>` executable. When its launch argument is an absolute path ending in `<app>/app.asar` or `<app>/resources/app.asar`, use the app directory name in `requiresClosed`. For example, `requiresClosed: [bitwarden]` covers both `/usr/lib/bitwarden/app.asar` on Arch and `…/opt/Bitwarden/resources/app.asar` on NixOS. Furnish ignores ASCII letter case for this directory name. Direct Linux executable names remain case-sensitive. Detection requires a readable launch argument and supports the first positional path or `--app=<path>`. An unrecognized standalone switch before that path leaves the package identity unknown. When Electron rewrites the visible command line as one title, Furnish can recognize package paths without spaces.
 
-`mode` and `private` are part of the desired state: a file that someone made readable for others shows as an available update, and installing again restores them. A step without them leaves the mode as it is, so for a file that several `Furnish/Value`, `Furnish/Line` or `Furnish/Block` steps edit, `private: true` on one of them is enough. Steps that give the same file different modes would undo each other, so furnish refuses such an app when it loads it. Uninstalling never changes the mode, and these three resources never delete the file: it may hold the user's own settings.
+Furnish checks `mode` and `private` as part of the desired state. If permissions drift, the app appears under **Updates**. Reinstalling restores the declared permissions. A step that omits both settings leaves existing permissions unchanged.
 
-A file that the account checking the app's status may not read, such as a root-only file that the furnish service wrote, counts as set up if it exists: furnish can't compare its contents as that account. The steps preview says so.
+When multiple steps edit the same file, set `private: true` on one step. Furnish rejects conflicting modes. Uninstalling leaves the file mode unchanged. `Furnish/Value`, `Furnish/Line` and `Furnish/Block` keep the file because it may contain user settings.
+
+A file that the account checking the app's status may not read, such as a root-only file that the Furnish service wrote, counts as set up if it exists: Furnish can't compare its contents as that account. The steps preview says so.
 
 A file is replaced in one step, so programs never read half of it. It keeps its mode, owner and encoding, including a byte order mark and Windows line ends.
 
@@ -81,7 +96,7 @@ Furnish manages the regular files at the paths supplied by the source. An update
 
 ### Furnish/File
 
-A whole file, with the text in `content` or a copy of `source`, a file in the collection. furnish checks `source` like the `file` of `Furnish/Installer`: it must be in the collection, and furnish downloads it when the app is installed. Without either, the file only has to exist.
+A whole file, with the text in `content` or a copy of `source`, a file in the collection. Furnish checks `source` like the `file` of `Furnish/Installer`: it must be in the collection, and Furnish downloads it when the app is installed. Without either, the file only has to exist.
 
 ```yaml
 - name: VPN profile
@@ -125,7 +140,7 @@ One line, for files where marker comments aren't allowed. Patterns are regular e
 | `after` | The line must come after the last line that matches this pattern |
 | `accept` | A pattern for a line that counts as the line, where the line may be. Removal leaves such a line |
 
-Without `match`, a line equal to `line` must exist. The step adds it only if it's missing, so it never adds a second one, and removal deletes every equal line. With `match`, a line that matches must exist and equal `line`: the step replaces the first match, deletes further matches, and adds `line` if nothing matches. `line` must match `match`, or the next install wouldn't find it and would add it again; furnish refuses such an app when it loads it.
+Without `match`, a line equal to `line` must exist. The step adds it only if it's missing, so it never adds a second one, and removal deletes every equal line. With `match`, a line that matches must exist and equal `line`: the step replaces the first match, deletes further matches, and adds `line` if nothing matches. `line` must match `match`, or the next install wouldn't find it and would add it again; Furnish refuses such an app when it loads it.
 
 With `accept`, a line that matches it counts as present, and the step adds `line` only if no such line is in place. This suits a line that a tool may have written in another form, such as an `Include` that names other files too. `line` must match `accept`, and an app can't use both `match` and `accept`.
 
@@ -142,7 +157,7 @@ With `accept`, a line that matches it counts as present, and the step adds `line
 
 ### Furnish/Value
 
-One value in a JSON, JSONC (JSON with comments), YAML or TOML file. The rest of the file keeps its keys, their order and its comments. A file that doesn't parse stops the step with an error, and furnish leaves it as it is.
+One value in a JSON, JSONC (JSON with comments), YAML or TOML file. The rest of the file keeps its keys, their order and its comments. A file that doesn't parse stops the step with an error, and Furnish leaves it as it is.
 
 | Property | Meaning |
 |---|---|
@@ -155,7 +170,7 @@ One value in a JSON, JSONC (JSON with comments), YAML or TOML file. The rest of 
 
 Missing objects on the way to the location are created. Only the value at the location counts for the app's state. `[?@.name=='acme-prod']` selects the element of a list whose `name` is `acme-prod`: the step replaces that element, or adds it at the end if there is none, and `value` must have that `name`. In an object, as some tools write their entries keyed by an ID, the filter selects the member whose value has that `name`: the step replaces that member under its key, and fails if there is none, since a new member needs a key and a filter doesn't give one. To add a member, name its key in `location`. `merge: deep` sets the keys of `value` and keeps the other keys at the location. `merge: member` treats the location as a list that must contain `value` and keeps its other elements. `_exist: false` removes the value at the location, the keys of a deep merge, or the element, the whole element also with `merge: deep`.
 
-A kubeconfig merge takes one step each for the cluster, the user and the context, and leaves the other entries as they are. kubeconfig holds credentials, and tools such as helm warn about one that others can read, so the first step has `private: true`. `merge: deep` keeps what others add to an entry: kubectl writes defaults into the user when it saves the file, such as `env: null`, and people set a context's `namespace`. With `replace`, either would show as a change, and installing would undo it.
+A kubeconfig merge takes one step each for the cluster, the user and the context, and leaves the other entries as they are. kubeconfig holds credentials, and tools such as helm warn about one that others can read, so the first step has `private: true`. `merge: deep` keeps what others add to an entry: kubectl writes defaults into the user when it saves the file, such as `env: null`, and users set a context's `namespace`. With `replace`, either would show as a change, and installing would undo it.
 
 Installing leaves `current-context` alone, so the user's choice stays. If it names the app's context when the app is uninstalled, kubectl fails on every command that doesn't name a context, since that context is gone. A step with `removeIf` removes it in that case and keeps any other value. It has nothing to do when the app is installed, so it never makes the app show as not installed or as having an update, and an uninstall that keeps the value says why in the steps preview. In [removal steps](app-steps.md#removal-steps), such a step needs `_exist: false`.
 

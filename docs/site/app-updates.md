@@ -1,14 +1,16 @@
 ---
-title: Updates and recovery
+title: Update apps and recover from failures
 order: 5
 group: Using Furnish
 previous: using
 ---
-# Updates and recovery
+# Update apps and recover from failures
+
+Use **Updates** for apps in your catalog. To update the desktop app or CLI itself, see [Update Furnish](furnish-updates.md).
 
 ## Updates
 
-Furnish checks at launch and every 30 minutes by default. Open **Settings → Updates** to change the schedule or check now. The desktop must be running. On GNOME, install the AppIndicator extension to keep it running in the tray when you close the window.
+By default, the desktop app checks for updates at launch and every 30 minutes while it runs. Choose **Settings → Updates** to change the schedule or check now. On GNOME, install the AppIndicator extension to keep Furnish in the tray after closing its window.
 
 - **Update all** queues every available app update, including apps with automatic updates turned off. Follow the queue in **Activity**.
 - If a step needs another app to close, quit the named app, then select **Recheck and continue**. Independent items continue while the step is paused.
@@ -20,11 +22,15 @@ Under **Collections**, open **Preview collection update** to compare the install
 
 The update source selects a branch or release tag. See [collection tracking rules](collection-updates.md) if you maintain the collection.
 
-## When an install fails
+<a id="when-an-install-fails"></a>
 
-Open **Activity**, expand the failed step and read its output. **Retry** uses the current collection. For an **Update all** batch, **Retry failed** repeats just the failed apps.
+## Retry a failed installation or update
 
-If an earlier version is available, the app page offers the last version that worked on this computer, or the version before the latest change. Accepting it holds the app until the collection changes it again. **Try the current version** ends the hold immediately.
+1. Open **Activity** and expand the failed step. Read the error and the command output.
+2. Resolve the cause and choose **Retry** to use the current collection revision.
+3. If you used **Update all**, select **Retry failed** to repeat only the failed updates.
+
+If policy allows fallback, the app page can offer the last revision that worked on this device or the revision before the latest change. Accepting it holds the app until the collection changes it again. **Try the current version** ends the hold immediately.
 
 ![The app page offers an earlier version after an installation failure.](images/fallback.webp)
 

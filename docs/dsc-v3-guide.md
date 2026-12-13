@@ -1,15 +1,16 @@
-# DSC v3 guide for furnish
+# Author DSC v3 configurations and resources for Furnish
 
-Reference for two audiences: **admins** writing `apps/<app>.dsc.yaml` files, and **furnish
-developers** writing DSC resources such as `Furnish/Package`. Covers Microsoft DSC v3.3.0, the
-version furnish embeds as `dsc-lib`.
+Use this reference when writing a collection or implementing a resource. Furnish embeds Microsoft DSC v3.3.0 as `dsc-lib`.
 
-How to read this guide:
+- **Collection authors** can start with configuration documents and canonical properties. Use those sections to check `apps/<app>.dsc.yaml` files and diagnose unexpected results from `furnish check`.
+- **Resource developers** can start with command resources. Review the input, output and exit-code contracts before implementing a resource such as `Furnish/Package`.
+
+## How to verify behavior
 
 - Unless marked otherwise, every statement was checked against the DSC source at tag `v3.3.0`.
   Paths such as `lib/dsc-lib/src/...` point into the
   [PowerShell/DSC](https://github.com/PowerShell/DSC/tree/v3.3.0) repository.
-- **Verified by experiment** means the claim was reproduced with furnish's own binary
+- **Verified by experiment** means the claim was reproduced with Furnish's own binary
   (`target/fast/furnish`), a scratch `FURNISH_DATA_DIR` and dummy command resources.
 - Where the official docs and the v3.3.0 source disagree, this guide follows the source and says
   so.
@@ -57,7 +58,7 @@ resources:
   `v3.2.3` and contains no `v3.3` entry.
 - **Parameters.** The types are `string`, `secureString`, `int`, `bool`, `object`, `secureObject`
   and `array`, with the constraints `allowedValues`, `minValue`, `maxValue`, `minLength`,
-  `maxLength`, `defaultValue`, `description` and `metadata`. furnish currently calls
+  `maxLength`, `defaultValue`, `description` and `metadata`. Furnish currently calls
   `set_context(None)`, so only defaults apply.
 - **Secure values.** A `secureString` reaches the resource as the object
   `{"secureString": "<value>"}`, not as a plain string. Verified by experiment: a property with
@@ -86,7 +87,7 @@ resources:
   (`configure/mod.rs: invoke_set`).
 - DSC never reverses the order. Deleting things therefore still runs dependencies first. See 6.1.
 
-### 1.4 Expression functions most useful to furnish
+### 1.4 Expression functions most useful to Furnish
 
 Expressions are strings wrapped in `[...]`. Escape a literal leading `[` as `[[`. String literals
 use single quotes. All examples below were verified by experiment.
@@ -124,11 +125,11 @@ distro name in `context()`.
 - `Microsoft.DSC/Group`, `Microsoft.DSC/Assertion` and `Microsoft.DSC/Include` are
   **command resources whose executable is `dsc`** (`dsc/group.dsc.resource.json` and siblings).
   The PowerShell and WMI adapters also need the `dsc` CLI or `pwsh`.
-- furnish sets `DSC_RESOURCE_PATH` to its bundled resource directory. With that variable set, DSC
+- Furnish sets `DSC_RESOURCE_PATH` to its bundled resource directory. With that variable set, DSC
   searches only those directories for manifests and does not append `PATH`
   (`command_discovery.rs: get_resource_paths`).
-- Consequence: **app files can use only resources that furnish bundles.** That rules out groups,
-  assertions, includes, adapters and `Microsoft.Windows/Registry` unless furnish ships them.
+- Consequence: **app files can use only resources that Furnish bundles.** That rules out groups,
+  assertions, includes, adapters and `Microsoft.Windows/Registry` unless Furnish ships them.
 
 ### 1.6 Directives and security context
 
@@ -384,7 +385,7 @@ For `delete`, if there is no `whatIfArg`, DSC runs a synthetic test.
   "error|warning|information"}`. v3.3.0 does **not** parse that shape; it is treated as plain
   text.
 - All of these messages go to the `tracing` crate. With the `dsc` CLI they appear as CLI trace
-  output. An embedder (furnish) sees them **only if it installs a `tracing` subscriber**.
+  output. An embedder (Furnish) sees them **only if it installs a `tracing` subscriber**.
 - `ConfigurationTestResult.messages` and `hadErrors` are never populated in v3.3.0; a grep for
   pushes into them finds none. Failures surface as `Err`.
 
@@ -413,7 +414,7 @@ For `delete`, if there is no `whatIfArg`, DSC runs a synthetic test.
 ### 3.7 Cross-platform patterns seen in the DSC repo
 
 - **One type, one manifest per OS.** Each manifest either carries a manifest `condition` or is
-  shipped only on its OS. furnish does the latter at compile time.
+  shipped only on its OS. Furnish does the latter at compile time.
 - **One type, one native binary per OS**, with JSON in and out via `jsonInputArg`. Examples:
   `filecontent`, `registry`, `windows_service`.
 - **Shell resources** use `input: env` (`apt`, `brew`). There is no JSON parser in POSIX `sh`, so
@@ -511,11 +512,11 @@ From `CHANGELOG.md` and the
 
 ---
 
-## 6. Implications for furnish
+## 6. Implications for Furnish
 
 ### 6.1 Defects in the current code
 
-Each of these was observed with the current furnish build.
+Each of these was observed with the current Furnish build.
 
 **1. An app whose every resource is conditioned out shows as "installed".**
 
@@ -524,7 +525,7 @@ Each of these was observed with the current furnish build.
 - `furnish install` prints "already installed".
 - *Fix:* if no resource ran, report "not available on this OS".
 
-**2. Uninstall runs in the wrong order when `dependsOn` is used.** *(Fixed: furnish now runs one resource at a time in its own computed order, reversed for uninstall; see `engine::run`.)*
+**2. Uninstall runs in the wrong order when `dependsOn` is used.** *(Fixed: Furnish now runs one resource at a time in its own computed order, reversed for uninstall; see `engine::run`.)*
 
 - `engine::remove` reverses the resource array. DSC still pulls dependencies in first (1.3), so
   for `b dependsOn a` the uninstall removed `a` before `b`.
@@ -548,7 +549,7 @@ Each of these was observed with the current furnish build.
 
 **5. Resource messages are invisible.**
 
-- furnish installs no `tracing` subscriber, so `{"info":...}` lines and all trace-level tool
+- Furnish installs no `tracing` subscriber, so `{"info":...}` lines and all trace-level tool
   output are discarded.
 - `fail_on_errors` checks `had_errors` and `messages`, which v3.3.0 never sets. That code is dead;
   errors arrive as `Err`.
@@ -573,7 +574,7 @@ Each of these was observed with the current furnish build.
    - This removes two of the four `get` calls.
    - On Windows, also return `"_metadata":{"_refreshEnv":true}` and allow `_metadata` in the
      schema, so that a following resource sees the updated `PATH`.
-   - `_refreshEnv` resets `PATH` from the registry, dropping furnish's prepended directory. That
+   - `_refreshEnv` resets `PATH` from the registry, dropping Furnish's prepended directory. That
      is harmless, because DSC falls back to the manifest directory (3.2).
 2. **Fix exit codes.**
    - Drop the `"1"` mapping.
@@ -582,7 +583,7 @@ Each of these was observed with the current furnish build.
    - Emit a short `{"error":"pacman -S hyperfine failed"}` line before exiting.
 3. **Report progress.**
    - Emit `{"info":"..."}` lines from the scripts.
-   - In furnish, install a `tracing_subscriber` layer that forwards INFO and above, plus resource
+   - In Furnish, install a `tracing_subscriber` layer that forwards INFO and above, plus resource
      ERROR lines, to the UI.
    - `ProgressFormat::Json` writes per-resource progress to stderr via `eprintln!`. That suits a
      CLI but cannot be captured in-process; the `tracing` layer is the in-process hook.
@@ -591,7 +592,7 @@ Each of these was observed with the current furnish build.
    - Implement it (with `return: state` and `_inDesiredState`) when "update available" should mean
      "newer version in the repo". `get` must stay offline-cheap. Note that
      `pacman -Qu`, `apt list --upgradable` and `winget upgrade` depend on refreshed indexes.
-5. **`delete`.** Not needed: `handlesExist` covers removal. Add it only if furnish wants to call
+5. **`delete`.** Not needed: `handlesExist` covers removal. Add it only if Furnish wants to call
    `dsc resource delete`-style removal directly.
 6. **What-if.**
    - The synthetic what-if (test → set result) already works for "would install / would remove".
@@ -602,13 +603,13 @@ Each of these was observed with the current furnish build.
      instances. Low priority.
 8. **Input mode.**
    - Keep `env` on Unix: there is no JSON parser in `sh`.
-   - Guard against inherited variables by always emitting every property from furnish's side, or
+   - Guard against inherited variables by always emitting every property from Furnish's side, or
      by unsetting stale names. The cheapest fix is to rename the property to something unlikely in
      a user environment. `name` is fine because it is required and always set.
    - On Windows, move to `input: stdin` with `ConvertFrom-Json`: the env namespace there is
      case-insensitive and shared.
 9. **Security context.**
-   - Don't set `requireSecurityContext: elevated` or `directives.securityContext`. furnish runs as
+   - Don't set `requireSecurityContext: elevated` or `directives.securityContext`. Furnish runs as
      the user and elevates per command (`sudo`/`pkexec`), and `brew` refuses root.
    - Consider `requireSecurityContext: restricted` on the macOS `brew` manifest's `set`, so that a
      root run fails clearly.
@@ -621,7 +622,7 @@ Each of these was observed with the current furnish build.
       stall. Add a timeout in the scripts, or run the configurator on a thread that can be
       abandoned.
 
-### 6.3 Recommendations for the furnish engine and the app-file format
+### 6.3 Recommendations for the Furnish engine and the app-file format
 
 - **Uninstall model.** Flipping `_exist` is sound for resources that are "the app" (a package)
   and unsound for prerequisites and for configuration resources. Options, cheapest first:
@@ -635,14 +636,14 @@ Each of these was observed with the current furnish build.
   In every case, compute the reverse dependency order yourself (6.1, item 2).
 - **Status.**
   - Treat "no resource ran" as "unavailable" (6.1, item 1).
-  - A `Group` result can't occur, because furnish can't run `Microsoft.DSC/Group` (1.5). The
+  - A `Group` result can't occur, because Furnish can't run `Microsoft.DSC/Group` (1.5). The
     recursive `flatten` is harmless but unnecessary.
 - **Allowed resource set.** Document for admins that only bundled resources work. Groups,
   assertions, includes, adapters and the Windows built-ins all need the `dsc` executable or
   separate binaries (1.5).
 - **Parameters.** Not exposed today. If added, pass them through `set_context(Some(...))`. Avoid
   `secureString` for anything a resource reads through env input (1.1, 3.2).
-- **Manifest `condition`.** furnish could ship both OS variants as one manifest list using a
+- **Manifest `condition`.** Furnish could ship both OS variants as one manifest list using a
   manifest `condition` instead of `cfg`. That is optional; the current compile-time split is
   equivalent.
 - **Tracing.** One subscriber gives progress (`info`), warnings, and the trace-level tool output

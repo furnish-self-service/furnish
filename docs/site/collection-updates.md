@@ -1,10 +1,14 @@
 ---
-title: Manage collection revisions
+title: Roll out collection revisions
 order: 32
 group: Administrators
 previous: admins
 ---
-# Manage collection revisions
+# Roll out collection revisions
+
+Choose how quickly managed devices receive catalog changes. Use a branch for a pilot group and a release tag pattern for production. Review the proposed revision on a test device before you publish a matching tag.
+
+A collection revision controls the app definitions. [Package version requirements](versions.md) control which software versions those definitions can install.
 
 ## Release branches and tags
 
@@ -35,7 +39,7 @@ When several tags match, choose how Furnish ranks them.
 
 Furnish caches tag dates by Git object ID. The first date-based check may download tag and commit metadata for multiple releases. Older Git servers that only serve static files can require downloading the matching tags’ history and file contents. Git records when an annotated tag was created. Use annotated tags if you want to release an existing commit today and have today count as its release date.
 
-Endpoint administrators can put the same `tracking` object in an individual `collections` entry in `furnish.json`. People who add the endpoint themselves can override its default for their personal checkout. A machine-policy preset, including a collection from an endpoint named in policy, uses the organization’s rule for its shared checkout. Its tracking control is locked. For a personal collection, administrators can supply a default or a lock through `collectionSettings.<name>.tracking`, using the existing `value` and `locked` fields.
+Endpoint administrators can put the same `tracking` object in an individual `collections` entry in `furnish.json`. Users who add the endpoint themselves can override its default for their personal checkout. A machine-policy preset, including a collection from an endpoint named in policy, uses the organization’s rule for its shared checkout. Its tracking control is locked. For a personal collection, administrators can supply a default or a lock through `collectionSettings.<name>.tracking`, using the existing `value` and `locked` fields.
 
 The rule applies to the first checkout, update notifications and manual or automatic updates. A missing branch or a pattern with no matching tag produces an error and an existing checkout stays usable. Collections that require signed commits still verify the selected commit, including the commit an annotated tag points to. With trusted keys configured, the selected revision must also descend from the installed revision. Publish maintenance lines as separate collections if their histories diverge.
 
@@ -53,19 +57,29 @@ Machine-managed collections and collections with locked tracking compare against
 
 ## Disk use and earlier versions
 
-Each person's computer keeps a git copy of every collection. Five settings decide how much of it, what happens when an install fails, and whether people can choose an earlier version of an app. Set them in `settings` for all collections and in `collectionSettings` for one; a value set for a collection wins over a locked general one.
+Each device keeps a local Git checkout of each collection. Set defaults in `settings` and overrides in `collectionSettings`. A collection-specific value takes precedence even if the global setting is locked.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `blobsOnDemand` | `true` | Download file contents only when needed: installer files (`.msi`, `.deb`, …) when an app that uses them is installed, earlier versions when furnish falls back to one. The copy holds the history's commits and file lists, which are small. |
+| `blobsOnDemand` | `true` | Download file contents only when needed: installer files (`.msi`, `.deb`, …) when an app that uses them is installed, earlier versions when Furnish falls back to one. The copy holds the history's commits and file lists, which are small. |
 | `checkoutDepth` | `0` | Commits of history to keep; `0` keeps all. With `1`, nothing older than the current version is available to fall back to. |
 | `fallback` | `"ask"` | After a failed install or update: `"ask"` offers the app's previous version, `"automatic"` installs it, `"off"` does neither. |
 | `fallbackMaxAgeDays` | `0` | Fall back only to versions at most this many days older than the failing one, and offer only such versions to choose from; `0`: any age. |
-| `chooseVersion` | `true` | People can install any earlier version of an app from the history kept, and furnish keeps the app there. |
+| `chooseVersion` | `true` | Users can install any earlier version of an app from the history kept, and Furnish keeps the app there. |
 
-furnish offers the previous version, and the furnish service installs it, only after installing the app's current version failed on that computer. The previous version is the one that last installed on that computer, else the app's file before the collection's latest change to it. furnish installs it from the files of that commit and keeps the app there until the collection changes the app again. With `trustedKeys`, that commit must be signed by one of the keys, like the current one. An app's [required versions](versions.md#required-versions) apply to earlier versions too: furnish doesn't offer or install an earlier version that has no acceptable version. Turn `fallback` off for collections where an older version must not come back for other reasons, or limit it with `fallbackMaxAgeDays`.
+### Recover from a failed deployment
 
-With `chooseVersion`, the app's page and `furnish versions <app>` list the app's versions: the commits within the history kept that changed the app's file, by day, with the versions the file lists in `versions` if it has any. People install one of them, and furnish keeps the app at that version until they choose another or the current one. A later change to the app in the collection doesn't move it; the app's page says that a newer version exists. The same limits as for falling back apply: `checkoutDepth` decides how far back the list goes, `fallbackMaxAgeDays` how much older than the current version a version may be, with `trustedKeys` each commit must be signed by one of the keys, and a version without an acceptable version for the app's [required versions](versions.md#required-versions) isn't listed. When the collection requires a version that the chosen one doesn't offer, furnish installs the required update as for any app: within the chosen version if it offers an acceptable version, else the current version. With `chooseVersion` set to `false`, nobody can choose a version, the furnish service refuses such installs, and apps held at a chosen version follow the collection while it is off. Falling back after a failed install still follows `fallback`. Lock it like the other settings:
+Fallback becomes available only after the current installation fails on that device. Furnish first looks for the last successful revision. If none is available, it tries the app definition immediately before the latest change. The app stays at that revision until its definition changes again.
+
+Set `fallback` to `off` to prevent recovery to an earlier revision, or restrict its age with `fallbackMaxAgeDays`.
+
+### Allow users to select a revision
+
+With `chooseVersion` enabled, **Versions** and `furnish versions <app>` list commits that changed the app definition, grouped by date, with declared package versions where available. A user-selected revision stays pinned across collection updates. Users can select another revision or return to the current one.
+
+Both fallback and manual selection respect history depth, age limits, trusted signing keys and [required package versions](versions.md#required-versions). Furnish excludes revisions that cannot meet a requirement. If a security update becomes mandatory, Furnish uses the selected revision when it offers a valid target and the current revision otherwise.
+
+Set `chooseVersion` to `false` to prevent manual selection through the desktop app, CLI and service. Existing manual selections follow the collection while the setting is off. The separate `fallback` policy still applies. Lock the setting in device policy.
 
 ```json
 { "collectionSettings": { "acme": { "chooseVersion": { "value": false, "locked": true } } } }

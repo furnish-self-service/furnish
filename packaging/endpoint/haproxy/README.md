@@ -1,9 +1,8 @@
-# furnish endpoint with HAProxy
+# Furnish endpoint with HAProxy
 
-This variant runs `haproxy:3.2.26-alpine` as the proxy instead of Caddy. It lets through the same
-requests as the Caddy variant described in [the endpoint setup](https://furnish-self-service.github.io/docs/alpha/endpoint.html), with the same deploy
-token handling and the same `POST /v1/logs` forwarding to the OTLP receiver. The configuration is
-[`haproxy.cfg`](haproxy.cfg).
+Use HAProxy (`haproxy:3.2.26-alpine`) to verify tokens locally. Configure the [identity provider’s signing key](#the-idps-signing-key) before testing access. The [HAProxy configuration](haproxy.cfg) restricts GitLab requests, supplies the deploy token and routes `POST /v1/logs` to the OTLP receiver.
+
+Complete the [shared endpoint setup](https://furnish-self-service.github.io/docs/alpha/endpoint.html) before starting the proxy.
 
 The difference is the token check. HAProxy cannot ask oauth2-proxy about a request, so it
 verifies the ID token itself with its built-in JWT converters: RS256 signature with the IdP's
@@ -14,7 +13,7 @@ domain in `ALLOWED_EMAIL_DOMAINS` unless that is `*`, and either `email_verified
 
 HAProxy is stricter about `email_verified` than oauth2-proxy, which only refuses
 `email_verified: false`. Without `ALLOWED_GROUPS`, HAProxy refuses a token without the claim or
-with the string `"true"`, because the e-mail domain is then all that decides who signs in, and an
+with the string `"true"`, because the email domain is then all that decides who signs in, and an
 address the identity provider doesn't vouch for proves nothing. With `ALLOWED_GROUPS`, the group
 decides, and a token without the claim passes, as with Microsoft Entra ID, which never sends
 it. oauth2-proxy from `docker-compose.yml` still starts
@@ -107,13 +106,13 @@ token's spacing. If an IdP wrote `["other", "furnish"]` with a space after the c
 ID would only be found as the first element; the IdPs we know write compact JSON. HAProxy also
 treats `1` and `"1"` like `true` for `email_verified`. The `groups` claim is matched the same
 way: as a string, or as an element of the array's JSON text. Tokens that fail any check get 401
-(signature, issuer, audience, expiry, `nbf`) or 403 (e-mail, groups).
+(signature, issuer, audience, expiry, `nbf`) or 403 (email, groups).
 
 The 1 MiB limit on reports is checked against `Content-Length`, because HAProxy streams request
-bodies. `POST /v1/logs` without exactly one `Content-Length` header gets 411; furnish always sends
+bodies. `POST /v1/logs` without exactly one `Content-Length` header gets 411; Furnish always sends
 one. HAProxy itself rejects a body longer than its declared length. The 32 MiB limit on
-`git-upload-pack` is checked the same way, but git sends requests over 1 MiB without a length
+`git-upload-pack` is checked the same way, but Git sends requests over 1 MiB without a length
 (chunked), and HAProxy has no native way to count those bytes, so they pass without a limit.
 
-Git requests are limited per user: a stick table counts each e-mail address's requests, and more
+Git requests are limited per user: a stick table counts each email address's requests, and more
 than 80 in 10 seconds get 429.

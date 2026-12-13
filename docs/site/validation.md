@@ -1,10 +1,12 @@
 ---
-title: Validate a collection
+title: Validate a collection in CI
 order: 28
 group: Collection authors
 previous: collections
 ---
-# Validate a collection
+# Validate a collection in CI
+
+Validate the catalog on every pull request. Use target profiles to test platform-specific steps, then preview and install on representative devices before rollout.
 
 ## Check a collection
 
@@ -14,7 +16,9 @@ Run `furnish check` in the collection root before publishing. It evaluates defin
 - **Warnings** include unknown DSC resources on the machine running the check and apps without a usable removal step.
 - The translation summary shows coverage by language. Missing translations use the configured fallback.
 
-To check every change before it reaches people, run it in the repository's CI. On GitHub:
+### GitHub Actions
+
+Add this workflow to the collection repository.
 
 ```yaml
 # .github/workflows/furnish.yml
@@ -27,7 +31,9 @@ jobs:
       - uses: furnish-self-service/furnish/check@main
 ```
 
-On GitLab:
+### GitLab CI
+
+Run the CLI in a Linux job to validate the collection.
 
 ```yaml
 # .gitlab-ci.yml

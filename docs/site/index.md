@@ -1,28 +1,34 @@
 ---
-title: Get started
+title: Get started with Furnish
 order: 1
 group: Using Furnish
 ---
-# Get started
+# Get started with Furnish
 
-Furnish lets you install apps from a catalog your organization maintains. Each catalog is a Git repository called a **collection**.
-
-1. [Install Furnish](install.md) for your operating system.
-2. Open **Collections** and add your organization's Furnish address or a collection's Git URL.
-3. Open **Discover**, choose an app, and expand **Steps** to preview the changes. Select **Install** when ready.
+Use Furnish to find and install apps your IT team makes available for Windows, macOS and Linux. A **collection** is a Git repository that defines the apps in your catalog. You can connect to one with a Furnish address or a Git URL.
 
 ## Add a collection
 
-If your organization gave you a Furnish address, enter it in **Collections** and sign in through your browser. Answer any setup questions to see recommendations for your role.
+1. [Install Furnish](install.md) if it isn’t already on your device.
+2. Open **Collections**. If IT already added your collection, go to **Discover**.
+3. Otherwise, add the Furnish address or Git URL from IT. If a browser window opens, sign in with your work account.
+4. Answer any setup questions. Your answers can determine which apps Furnish recommends.
 
-To try the public example catalog, enter its Git URL in Collections or run:
+To try the [example collection](https://github.com/furnish-self-service/self-service-example), add its Git URL in **Collections** or run this command.
 
 ```sh
 furnish collection add https://github.com/furnish-self-service/self-service-example.git
 ```
 
+## Install your first app
+
+Open **Discover** and select an app. Expand **Steps** to review the changes and any administrator permissions it needs. Choose **Install**, then open **Activity** to follow the installation. You can find the app under **Installed** when it finishes.
+
 ## Next
 
-- [Install and manage apps](using.md) or [use the CLI](cli.md).
-- [Write a collection](collections.md) to publish apps for your team.
-- [Administer Furnish](admins.md) to deploy it across managed devices.
+| I want to… | Start here |
+|---|---|
+| Update an app or resolve a failed installation | [Updates and recovery](app-updates.md) |
+| Install from a terminal | [Furnish CLI](cli.md) |
+| Publish apps for my team | [Create a collection](collections.md) |
+| Roll out self-service software to managed devices | [Deployment guide for IT](admins.md) |

@@ -1,0 +1,14 @@
+extends: substitution
+message: "Use '%s' here. Review '%s'."
+level: error
+ignorecase: true
+swap:
+  'handle many computers': 'deploy across your fleet'
+  'big and small organizations': 'teams managing Windows, macOS and Linux devices'
+  'people using (?:the|these) computers': 'users'
+  "people who (?:are not|aren[’']t) administrators": "standard users"
+  'people without (?:local )?administrator rights': 'standard users'
+  'person using (?:the|this) computer': 'signed-in user'
+  "the person[’']s home (?:folder|directory)": "the user’s home directory"
+  'self service (?:app|software) catalog': 'self-service app catalog'
+  'log system': 'logging platform'

@@ -6,7 +6,11 @@ previous: using
 ---
 # Update Furnish
 
-## New versions of furnish
+Your installation method determines how you receive desktop and CLI updates. Check **Settings → About** before switching channels or downloading another installer.
+
+<a id="new-versions-of-furnish"></a>
+
+## Check for a new release
 
 Open **Settings → About** to see your version, install method and update channel. Choose **Update now** to download an available update, then **Restart to update** when ready.
 

@@ -1,14 +1,18 @@
 ---
-title: App conditions and lifecycle
+title: Define installation and removal steps
 order: 21
 group: Collection authors
 previous: collections
 ---
-# App conditions and lifecycle
+# Define installation and removal steps
+
+Furnish evaluates each resource on the target device. Use [host information](#host-information) to select steps by operating system, architecture or available package manager. Declare [dependencies](#dependencies) when an app requires other software.
+
+Before publishing, check which account runs the steps, how to detect drift and what happens on uninstall. A VPN profile, for example, might need a client dependency, a periodic check and an explicit removal command.
 
 ## Changes that need a new login session
 
-When installation changes the environment that a person receives at login, Steps shows a notice before installation. After a successful change, the desktop and CLI ask the person to sign out of the computer and sign back in.
+If a change takes effect at the next sign-in, **Steps** warns the user before installation. After the change succeeds, the CLI and desktop app prompt the user to sign out and back in.
 
 Furnish recognizes changes to Home Manager’s `home.sessionPath` and `home.sessionVariables` and content changes made by `Furnish/File`, `Furnish/Line`, and `Furnish/Block` to standard Unix login profiles such as `~/.profile` and `~/.zprofile`. For a package or custom installer whose changes require a new session, declare this at app level:
 
@@ -44,7 +48,7 @@ resources:
 
 Here `vpn-profile` stands for the VPN's own command-line program. Intervals are whole minutes (1–10080); if omitted, `repairIntervalMinutes` equals `intervalMinutes`. A failed test can start at most one repair per repair interval. A repair that fails remains blocked until a later test actually passes, including after a desktop or service restart. A successful repair does not reset the cooldown. Checks run only for recorded successful installations, with the installed options and revision; removing or changing the check declaration in the current collection disables the earlier check. A missing historical revision is not replaced with the latest code. Tests and repair commands must be non-interactive, safe to run in the background, and return promptly. This first version supports native command steps only, not adapters, removal steps, file comparisons, packages or apps requiring a new session.
 
-The desktop application schedules checks even when its window is hidden. Checks pause when the desktop is not running. For preset system installations the service executes the due check in its own context: the explicit declaration in the administrator's verified collection authorizes the operation, not any command or option supplied by the user. Personal apps run in the desktop's user context. Failed tests and repair results use the existing [reports](reports.md) transport; a successful repair does not show a notification. Reporting can be turned off without disabling the checks.
+The desktop application schedules checks even when its window is hidden. Checks pause when the desktop is not running. For preset system installations the service executes the due check in its own context: the explicit declaration in the administrator's verified collection authorizes the operation, not any command or option supplied by the user. Per-user apps run in the desktop's user context. Failed tests and repair results use the existing [reports](reports.md) transport; a successful repair does not show a notification. Reporting can be turned off without disabling the checks.
 
 Automatic repair is enabled by default for each app with health checks. On an app's page, turn off **Repair automatically** to exclude it. In Settings, turn on **Disable automatic repair** to suspend all automatic repairs; this global opt-out is off by default and preserves individual app choices. Checks, failed-check reports, cooldowns and failure latches remain active. Changes take effect on subsequent checks; a service check already dispatched may still complete its repair. The CLI provides `furnish settings --no-auto-repair collection/app`, `--auto-repair collection/app` and `--disable-auto-repair true` (or `false`).
 
@@ -61,9 +65,9 @@ Resource steps and dependencies can use the DSC variable `variables('furnish.hos
 | `distributionLike` | Ordered list of Linux distribution IDs from `ID_LIKE`, or an empty list when unavailable |
 | `packageManagers` | List of supported package managers available to the account running Furnish |
 | `nixSetup.system` | Boolean. The NixOS configuration is ready to accept apps through Furnish's module |
-| `nixSetup.home` | Boolean. The requesting person's Home Manager configuration is ready to accept apps through Furnish's standalone or NixOS-integrated module |
+| `nixSetup.home` | Boolean. The requesting user's Home Manager configuration is ready to accept apps through Furnish's standalone or NixOS-integrated module |
 
-For a personal app, set `metadata.furnish.perUser: true`. To let the person override a location inside their documents folder, give the app a string parameter:
+For a per-user app, set `metadata.furnish.perUser: true`. To let the user override a location inside their documents folder, give the app a string parameter:
 
 ```yaml
 parameters:
@@ -86,9 +90,11 @@ To prefer Nix wherever it is available, give the Nix step this condition and set
 condition: "[contains(variables('furnish.host').packageManagers, 'nix')]"
 ```
 
-## Installing for one person
+<a id="installing-for-one-person"></a>
 
-Set `metadata.furnish.perUser: true` when an app writes files in a person's home folder or calls a tool that stores settings in their account. This includes importing a VPN profile for that person. By default, the furnish service installs apps from an administrator's preset collection as root on Unix or SYSTEM on Windows. In that case, a command can succeed while configuring the service's account.
+## Run steps in the user account
+
+Set `metadata.furnish.perUser: true` when an app writes files in a user's home folder or calls a tool that stores settings in their account. This includes importing a VPN profile for that user. By default, the Furnish service installs apps from an administrator's preset collection as root on Unix or SYSTEM on Windows. In that case, a command can succeed while configuring the service's account.
 
 ```yaml
 metadata:
@@ -104,7 +110,7 @@ resources:
       private: true
 ```
 
-For an administrator's preset collection, a personal app can also include a [`Furnish/NixOS` step](nix-resources.md#furnish-nixos). When the step requires a system rebuild, furnish asks the service to apply that step. With standalone Home Manager, the activation runs as the person. If someone chooses an older app version, its privileged step must still match the declaration in the current preset collection.
+For an administrator's preset collection, a per-user app can also include a [`Furnish/NixOS` step](nix-resources.md#furnish-nixos). When the step requires a system rebuild, Furnish asks the service to apply that step. With standalone Home Manager, the activation runs as the user. If someone chooses an older app version, its privileged step must still match the declaration in the current preset collection.
 
 If an install option selects between a personal and a system-wide install, declare it as a boolean app parameter and set `perUser: "[parameters('userInstall')]"`. Use the same option in the steps that select the install location.
 
@@ -122,7 +128,7 @@ An app can also use other DSC resources. An app that sets up a VPN connection or
     valueData: { String: proxy.acme.example }
 ```
 
-furnish includes the resources of DSC 3.3.0, so computers don't need DSC installed for them. Among them:
+Furnish includes the resources of DSC 3.3.0, so computers don't need DSC installed for them. Among them:
 
 | System | Resources |
 |---|---|
@@ -132,23 +138,35 @@ furnish includes the resources of DSC 3.3.0, so computers don't need DSC install
 
 Microsoft's [resource reference](https://learn.microsoft.com/powershell/dsc/reference/resources/builtin?view=dsc-3.0) describes their properties.
 
-furnish also finds resources where DSC does: in the folders on `PATH` and where DSC is installed. A resource the computer doesn't have makes the app show "Needs the DSC resource ...". So install the resource on the computers that need it, for example as a dependency. A resource whose `condition` is false on a computer doesn't need to be there. A folder elsewhere that declares a type furnish includes, such as an installed DSC of another version, isn't searched for resources: furnish's version is the one apps get.
+### Check resource availability
 
-furnish uses `test` to tell whether an app is installed. A resource that is not in the desired state and doesn't report `_exist` counts as not installed. Some resources always report the desired state, such as `RunCommandOnSet`. Combine those with a resource that can tell. The same test runs right after an install, so a resource whose `test` doesn't match what its `set` does makes every install fail.
+Furnish discovers resources in the bundled directory, on `PATH` and in the DSC installation. If an external directory declares a type Furnish bundles, Furnish skips that directory. The bundled implementation takes precedence.
 
-For `--dry-run` and the steps preview, furnish's own resources describe what they would do. The package and installer resources show their exact commands. The configuration resources name each file and what happens to it, with the number of lines added and removed. `Furnish/Line` also names the line, and `Furnish/Command` shows its test command with the output it expected and got, and whether `present` found an outdated setting. Other resources show their type and properties.
+If an app shows **Needs the DSC resource …**, install the missing resource on the affected devices or supply it as a dependency. A step whose `condition` is false doesn’t require the resource on that device.
 
-`Furnish/File`, `Furnish/Block`, `Furnish/Line` and `Furnish/Value` also show the file's changed lines, with 3 lines around each change. For `Furnish/Value`, that is the text as furnish writes it, so you see which comments and formatting stay. When its lines are hidden (see below), it shows the value at its location before and after instead. A file that ends without a line break shows a note after its last line, as `git diff` does, instead of a changed line. In the app, the lines are collapsed under the step; `--dry-run` prints them as a unified diff. When someone changed the file by hand, they show what installing again changes back. A step shows at most 200 lines and cuts lines after 200 characters. A file that isn't text shows "binary file, not shown".
+Use a resource whose `test` can verify the change. A resource outside the desired state that omits `_exist` counts as absent. Pair a resource that always reports success, such as `RunCommandOnSet`, with a resource that detects the actual state. Furnish runs the test again after installation. If `set` cannot produce a state that passes `test`, the installation fails.
 
-The changed lines of a file that may hold secrets aren't shown, only their number. That is a file with `private: true`, a file with a `mode` that doesn't let group and others read it (such as `600`), and a file that already has such a mode or, on Windows, an access list for the user only. A file the user can't read at all (only an administrator may) shows neither.
+For `--dry-run` and the steps preview, Furnish's own resources describe what they would do. The package and installer resources show their exact commands. The configuration resources name each file and what happens to it, with the number of lines added and removed. `Furnish/Line` also names the line, and `Furnish/Command` shows its test command with the output it expected and got, and whether `present` found an outdated setting. Other resources show their type and properties.
 
-No other resource may declare one of furnish's types, such as `Furnish/Package`. furnish refuses to run when DSC finds one, whatever its version.
+### Preview file changes
+
+`Furnish/File`, `Furnish/Block`, `Furnish/Line` and `Furnish/Value` show a diff with three lines of context. Expand the step in the desktop app or run the CLI with `--dry-run` for a unified diff. If someone edited the file locally, review which changes a reinstall would overwrite.
+
+For `Furnish/Value`, the preview shows which comments and formatting survive the edit. If the file’s lines are hidden, the preview compares the previous and proposed values at the selected location.
+
+A preview shows up to 200 lines per step and 200 characters per line. It flags a missing final newline and identifies binary files without displaying their contents.
+
+Furnish shows only the change count for private files. This applies when `private: true`, a declared or existing mode denies read access to group and others (for example `600`), or a Windows access list restricts the file to the user. If the user cannot read the file at all, Furnish also hides the count.
+
+### Restrict resource types
+
+No other resource may declare one of Furnish's types, such as `Furnish/Package`. Furnish refuses to run when DSC finds one, whatever its version.
 
 Your organization can limit which resource types apps may use (see [For admins](policies.md#the-policy)).
 
 ## Settings available to resources
 
-furnish passes its settings to every resource it runs as environment variables, so your own resources and commands can use them. `FURNISH_CONFIG__` variables hold every setting with the value in effect, as `furnish settings` shows it. `FURNISH_DETECTED__` variables hold what furnish found out, such as where the NixOS configuration is.
+Furnish passes its settings to every resource it runs as environment variables, so your own resources and commands can use them. `FURNISH_CONFIG__` variables hold every setting with the value in effect, as `furnish settings` shows it. `FURNISH_DETECTED__` variables hold what Furnish found out, such as where the NixOS configuration is.
 
 The name is the setting's path in `settings.json`. Levels are separated by `__`, and the words of a name by `_`, in capitals:
 
@@ -157,15 +175,15 @@ The name is the setting's path in `settings.json`. Levels are separated by `__`,
 | `updateOnLaunch` | `FURNISH_CONFIG__UPDATE_ON_LAUNCH` |
 | `osSpecific.nixos.flakeAttribute` | `FURNISH_CONFIG__OS_SPECIFIC__NIXOS__FLAKE_ATTRIBUTE` |
 
-Texts are passed as they are, `true` and `false` as words, numbers as digits, and lists and maps as JSON. A value nobody set and furnish doesn't know is empty. Option values aren't passed: an app gets its own as parameters (see [Questions and options](catalog.md#questions-and-options)).
+Texts are passed as they are, `true` and `false` as words, numbers as digits, and lists and maps as JSON. A value nobody set and Furnish doesn't know is empty. Option values aren't passed: an app gets its own as parameters (see [Questions and options](catalog.md#questions-and-options)).
 
-On NixOS, furnish passes where the configuration is, whether a setting or a search found it:
+On NixOS, Furnish passes where the configuration is, whether a setting or a search found it:
 
 | Variable | Value |
 |---|---|
 | `FURNISH_DETECTED__OS_SPECIFIC__NIXOS__CONFIGURATION` | the configuration's folder |
 | `FURNISH_DETECTED__OS_SPECIFIC__NIXOS__CONFIGURATION_KIND` | `flake` or `channels` |
-| `FURNISH_DETECTED__OS_SPECIFIC__NIXOS__CONFIGURATION_SOURCE` | `module` (furnish's NixOS module), `policy`, `setting`, `etc-nixos`, `nh` or `nix-path` |
+| `FURNISH_DETECTED__OS_SPECIFIC__NIXOS__CONFIGURATION_SOURCE` | `module` (Furnish's NixOS module), `policy`, `setting`, `etc-nixos`, `nh` or `nix-path` |
 | `FURNISH_DETECTED__OS_SPECIFIC__NIXOS__CONFIGURATION_OWNER` | the folder's owner, as `<uid>:<user>` |
 | `FURNISH_DETECTED__OS_SPECIFIC__NIXOS__CONFIGURATION_OTHERS_CAN_WRITE` | `true` if its group or everyone can write to it |
 | `FURNISH_DETECTED__OS_SPECIFIC__NIXOS__FLAKE_ATTRIBUTE` | the name in `nixosConfigurations`, by default the host name |
@@ -179,7 +197,7 @@ On NixOS, furnish passes where the configuration is, whether a setting or a sear
     arguments: ["-c", "echo \"$FURNISH_DETECTED__OS_SPECIFIC__NIXOS__CONFIGURATION\""]
 ```
 
-In the furnish service, resources run as root, and the settings come from the admin policy and furnish's defaults only, never from a person's own settings.
+In the Furnish service, resources run as root, and the settings come from the admin policy and Furnish's defaults only, never from a user's own settings.
 
 ## Removal steps
 
@@ -204,13 +222,13 @@ resources:
       content: "server = vpn.acme.example"
 ```
 
-To uninstall the app, furnish runs the removal steps in their order instead of the resources. The steps preview and `furnish uninstall --dry-run` show them. A removal step whose command exits with a code other than the expected one fails the uninstall. Afterwards furnish tests the app's resources as usual. If they still find the app, the uninstall fails with a message that says so. The organization's list of allowed resource types and the checks on installer files apply to removal steps too.
+To uninstall the app, Furnish runs the removal steps in their order instead of the resources. The steps preview and `furnish uninstall --dry-run` show them. A removal step whose command exits with a code other than the expected one fails the uninstall. Afterwards Furnish tests the app's resources as usual. If they still find the app, the uninstall fails with a message that says so. The organization's list of allowed resource types and the checks on installer files apply to removal steps too.
 
-Without removal steps, furnish looks at each resource that applies on the computer. A resource can remove if its manifest has a `delete` operation or its `set` handles `_exist` (`handlesExist: true`). furnish's own resources and `Microsoft.Windows/Registry` can, except a `Furnish/Command` without `remove`. If one of the app's resources can't, furnish doesn't offer to uninstall the app: the app's page shows a note instead of the Uninstall button, and `furnish uninstall` refuses. `furnish check` warns about such apps.
+Without removal steps, Furnish looks at each resource that applies on the computer. A resource can remove if its manifest has a `delete` operation or its `set` handles `_exist` (`handlesExist: true`). Furnish's own resources and `Microsoft.Windows/Registry` can, except a `Furnish/Command` without `remove`. If one of the app's resources can't, Furnish doesn't offer to uninstall the app: the app's page shows a note instead of the Uninstall button, and `furnish uninstall` refuses. `furnish check` warns about such apps.
 
 ## Dependencies
 
-An app can depend on other apps of its collection. furnish installs required dependencies first. Optional ones are preselected, and people can deselect them when they install the app.
+Declare dependencies by app ID within the same collection. Furnish installs required dependencies before the app. It selects optional dependencies by default, but users can clear them at installation time.
 
 ```yaml
 metadata:

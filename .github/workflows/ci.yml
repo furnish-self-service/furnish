@@ -88,6 +88,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
+      - name: Check documentation with Vale
+        run: scripts/check-prose.sh
       - run: node --test tests/update-feed.test.mjs
       - run: cargo t
       - run: cargo b && tests/check.sh

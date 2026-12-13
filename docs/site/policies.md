@@ -1,26 +1,32 @@
 ---
-title: Device policy
+title: Configure device policy
 order: 31
 group: Administrators
 previous: admins
 ---
-# Device policy
+# Configure device policy
+
+Use device policy to distribute trusted collections, set defaults and lock settings across your fleet. Pilot changes with a standard account before rolling them out. A preset collection can provide apps to the [privileged service](service.md), so restrict who can publish to its repository.
 
 ## Upgrading to 0.4.0
 
 Upgrade the CLI, desktop app and privileged service on each computer before deploying `nix`, `revokedApps` or `reportingDeviceId`. An older version can ignore the **entire policy** when it finds an unknown field, including existing restrictions. During a staged rollout, send the new fields only to upgraded computers. Remove them before downgrading.
 
-Check [service permissions](service.md#people-without-administrator-rights) before rollout. Clients now need authorization to set up shared collections, preview and apply updates, or list app versions through the service. Linux checks these requests without prompting.
+Check [service permissions](service.md#authorize-standard-users) before rollout. Setting up shared collections, previewing or applying updates, and listing app versions through the service all require authorization. Linux checks these permissions without prompting.
 
 ## The policy
 
-An admin policy decides which collections people get and what they can change. furnish reads it from each system's place for managed settings, which users can't write:
+Deploy the policy through a location that only administrators can modify. Choose the delivery mechanism for each operating system.
 
-| System | Where |
+| Platform | Policy location |
 |---|---|
 | Windows | the registry value `Policy` in `HKLM\SOFTWARE\Policies\furnish`, from Group Policy or Intune |
 | macOS | managed preferences for `io.github.furnish-self-service.furnish`, from an MDM profile |
 | Linux | `/etc/furnish/policy.json` |
+
+### Example deployment
+
+This policy assigns the `acme-it` catalog, restricts additional collections and starts the VPN installation on first launch. Replace the sample repository URL and abbreviated SSH key with your own values.
 
 ```json
 {
@@ -37,22 +43,38 @@ An admin policy decides which collections people get and what they can change. f
 }
 ```
 
-- `settings`: each value is a default people can change, unless it is `locked`. People's own choices are in `settings.json` in furnish's data folder: `%APPDATA%\furnish` on Windows, `~/Library/Application Support/furnish` on macOS, `~/.local/share/furnish` on Linux.
-- `collections.preset`: furnish adds these collections for everyone, and nobody can remove them. With `usersCanAdd: false`, people can't add other collections. A collection counts as preset only if its copy comes from exactly the `url` given here, compared as written. People can't add a collection under a preset's name; one they added before, or a copy from an earlier `url`, is replaced by a fresh copy from this `url`.
-- `collections.trustedKeys`: preset collections only move to commits signed with one of these SSH keys. Without them, anyone who can push to the repository can change what gets installed. furnish accepts SSH signatures only; a commit signed with an OpenPGP or X.509 key is refused, whatever keys the computer trusts. furnish also verifies the current commit again before each install. A preset collection with trusted keys only moves forward: a new commit must follow the current one in the history, so the server can't bring back an earlier signed commit. To start such a collection over from the server's history on purpose, remove it from `preset`, let furnish run once, and add it again.
-- `parameters`: values for options and answers to questions, per collection or per app (`acme-it/gimp`), as defaults or `locked`. A question answered here isn't asked.
-- `collectionSettings`: values for one collection of the settings in [Disk use and earlier versions](collection-updates.md#disk-use-and-earlier-versions), as defaults or `locked`.
-- `autoInstall`: apps furnish installs on its first start, once each. If someone uninstalls one later, it stays uninstalled.
-- `osSpecific`: settings for one operating system, grouped by system. Each value is a plain default or `{ "value": …, "locked": true }`, and furnish checks each one on its own. NixOS has `configuration`, `flakeAttribute`, `homeManagerConfiguration` and `installInto`; see [NixOS](nixos.md#nixos).
-- `allowedResourceTypes`: the DSC resource types apps may use besides furnish's own, such as `Furnish/Package`. Case doesn't matter. furnish refuses an app with any other type, also inside a group. Without this key, apps may use any resource that DSC finds.
+### Set defaults and restrictions
+
+| Key | What it controls |
+|---|---|
+| `settings` | Users can override defaults unless you set `locked` to `true`. |
+| `parameters` | Set or lock options for a collection or app such as `acme-it/gimp`. Furnish skips questions you already answered in policy. |
+| `collectionSettings` | Override [history and rollback settings](collection-updates.md#disk-use-and-earlier-versions) per collection. Each value can be a default or a locked setting. |
+| `autoInstall` | Request installation once at first launch. If a user removes the app, this setting won’t reinstall it. |
+| `osSpecific` | Set individual platform defaults or use `{ "value": …, "locked": true }`. [NixOS](nixos.md#nixos) supports `configuration`, `flakeAttribute`, `homeManagerConfiguration` and `installInto`. |
+| `allowedResourceTypes` | Allow additional DSC resource types alongside built-in Furnish resources. Names are case-insensitive. Furnish rejects an entire app if any resource, including a nested resource, falls outside the list. Omit the key to allow every resource DSC discovers. |
+
+Furnish stores user preferences in `settings.json` under `%APPDATA%\furnish` on Windows, `~/Library/Application Support/furnish` on macOS and `~/.local/share/furnish` on Linux.
+
+### Protect preset collections
+
+Use `collections.preset` to add collections that users can’t remove. Set `collections.usersCanAdd` to `false` to prevent users from adding others. Furnish reserves each preset name and checks the configured URL exactly as written. If a user previously added the same name or the URL changed, Furnish replaces the checkout with a fresh copy from the configured URL.
+
+Use `collections.trustedKeys` to require SSH signatures. Without this setting, anyone with push access can change what runs on managed devices.
+
+- Furnish checks the selected commit against your SSH keys and verifies it again before each installation. It rejects OpenPGP and X.509 signatures even if the device trusts those keys.
+- Updates must descend from the current revision. This prevents the server from replaying an older signed commit.
+- To deliberately reset the trusted history, remove the collection from `preset`, let Furnish run once, then add it back.
 
 For an environment with its own package tool, ship a script in a preset collection and register it under `packageManagers` in that collection's `collection.yaml`. The service runs the script from its own checkout when it installs a system app. [Writing a collection](packages.md#package-managers-supplied-by-a-collection)
 
-## Limit the collections people can add
+<a id="limit-the-collections-people-can-add"></a>
+
+## Restrict collection sources
 
 Upgrade clients before deploying `collections.allowedUrlPatterns`. Older releases ignore a policy that contains an unknown field.
 
-Set `collections.allowedUrlPatterns` in the machine policy to let people add repositories from approved locations. This example allows HTTPS and SSH repositories in the GitHub organization `acme`. The two patterns cover URLs such as `https://github.com/acme/tools.git` and `git@github.com:acme/tools.git`.
+Set `collections.allowedUrlPatterns` in the machine policy to let users add repositories from approved locations. This example allows HTTPS and SSH repositories in the GitHub organization `acme`. The two patterns cover URLs such as `https://github.com/acme/tools.git` and `git@github.com:acme/tools.git`.
 
 ```json
 {
@@ -66,21 +88,23 @@ Set `collections.allowedUrlPatterns` in the machine policy to let people add rep
 }
 ```
 
-Furnish checks the complete configured Git URL against the list of Rust regular expressions. If Git rewrites the URL, the resulting URL must also match a pattern. To use a mirror, allow both the original address and the mirror address. For a relative local path, Furnish checks the absolute path that Git records. When someone adds a furnish address, every collection URL in its description must match before Furnish accepts that address. Collections preset directly in policy or supplied by an address named in policy remain available.
+Furnish checks the complete configured Git URL against the list of Rust regular expressions. If Git rewrites the URL, the resulting URL must also match a pattern. To use a mirror, allow both the original address and the mirror address. For a relative local path, Furnish checks the absolute path that Git records. When someone adds a Furnish address, every collection URL in its description must match before Furnish accepts that address. Collections preset directly in policy or supplied by an address named in policy remain available.
 
 Omitting `allowedUrlPatterns` allows any collection URL when `usersCanAdd` is true. An empty list or a malformed pattern blocks personal collections. Setting `usersCanAdd` to false continues to block all personal additions. When you tighten the policy, Furnish hides existing personal collections whose URLs no longer match and skips their updates. Their checkouts remain on disk and become available again if the policy allows them.
 
 ## Starting at sign-in
 
-furnish installs updates only while it runs. With `startAtSignIn` on, which is the default, it starts when people sign in, with the window closed and its icon in the system tray or menu bar. furnish adds the entry for the current user: a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows, a LaunchAgent in `~/Library/LaunchAgents` on macOS, `~/.config/autostart/furnish.desktop` on Linux. It updates or removes the entry each time it starts, so a locked policy value applies from the next start on:
+Furnish installs updates only while it runs. With `startAtSignIn` on, which is the default, it starts when users sign in, with the window closed and its icon in the system tray or menu bar. Furnish adds the entry for the current user: a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows, a LaunchAgent in `~/Library/LaunchAgents` on macOS, `~/.config/autostart/furnish.desktop` on Linux. It updates or removes the entry each time it starts, so a locked policy value applies from the next start on:
 
 ```json
 { "settings": { "startAtSignIn": { "value": true, "locked": true } } }
 ```
 
-On Linux, the tray icon needs libayatana-appindicator, which the furnish packages and the Nix package bring along. GNOME shows tray icons only with the AppIndicator extension. Without a tray, closing the window quits furnish.
+On Linux, the tray icon needs libayatana-appindicator, which the Furnish packages and the Nix package bring along. GNOME shows tray icons only with the AppIndicator extension. Without a tray, closing the window quits Furnish.
 
-## Updates of furnish
+<a id="updates-of-furnish"></a>
+
+## Manage Furnish updates
 
 Use `selfUpdate` to choose `auto`, `notify` or `off`. To keep deployment under IT control, lock the setting. A locked `notify` shows availability and disables installation through both the desktop and CLI.
 

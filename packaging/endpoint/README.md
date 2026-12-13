@@ -1,11 +1,8 @@
-# furnish endpoint
+# Deploy the Furnish endpoint
 
-The reverse proxy behind a furnish address such as `furnish.myorg.tld`: people get your
-organization's collections from an internal GitLab with their organization account, without a
-VPN, and send reports as OpenTelemetry logs to your log system. The setup guide is
-[docs/site/endpoint.md](../../docs/site/endpoint.md), published at
-<https://furnish-self-service.github.io/docs/alpha/endpoint.html>; it shows the files in this
-folder as they are.
+Use this Docker Compose deployment to give remote users read-only access to approved GitLab collections through your identity provider. The reverse proxy also accepts authenticated installation reports and forwards them to an OpenTelemetry receiver.
+
+Start with the [deployment guide](../../docs/site/endpoint.md) or [read it online](https://furnish-self-service.github.io/docs/alpha/endpoint.html). Configure one proxy, verify access with a test account, then add a reporting backend if needed.
 
 | Path | What it is |
 | --- | --- |
