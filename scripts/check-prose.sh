@@ -3,7 +3,9 @@
 set -eu
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 if [ "$#" -eq 0 ]; then
-    set -- README.md docs/site docs/writing.md docs/dsc-v3-guide.md packaging/endpoint/README.md packaging/endpoint/*/README.md
+    # Explicit file arguments (including the website's) stay relative to the caller.
+    cd "$root"
+    set -- README.md docs/site docs/writing.md docs/dsc-v3-guide.md packaging/endpoint
 fi
 
 if command -v vale >/dev/null 2>&1 && [ -z "${CI:-}" ]; then
