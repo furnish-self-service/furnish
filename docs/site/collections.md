@@ -1,11 +1,15 @@
 ---
-title: Write a collection
+title: Create an app collection
 order: 20
 group: Collection authors
 ---
-# Write a collection
+# Create an app collection
 
-A collection is a git repository with this layout:
+Publish an app by adding a YAML file to a Git repository called a **collection**. Start with one app in `apps/`. Add kits, icons and translations as you expand the catalog.
+
+## Set up the repository
+
+Use this layout for the collection root.
 
 ```
 collection.yaml          # the collection's icon and the questions it asks
@@ -17,7 +21,9 @@ icons/                   # images the files above refer to
 
 ## Apps
 
-An app is a [DSC v3](https://learn.microsoft.com/powershell/dsc/overview) configuration document. Its file name without `.dsc.yaml` is the app's ID, which commands, the policy and dependencies use. furnish shows what `metadata.furnish` says in the catalog and runs `resources` to install the app:
+Create `apps/gimp.dsc.yaml` for an app with the ID `gimp`. The CLI, dependencies and device policy use this filename as the ID without the `.dsc.yaml` suffix. Keep it stable when you rename the app in the catalog.
+
+In the [DSC v3](https://learn.microsoft.com/powershell/dsc/overview) document, use `metadata.furnish` for the catalog entry and `resources` for the installation steps. This example uses a different package ID for WinGet.
 
 ```yaml
 metadata:
@@ -39,7 +45,11 @@ Furnish evaluates each step’s condition on the target computer. An app with no
 
 ## Test and publish
 
-Run `furnish check` from the repository root, then add the repository to Furnish and preview the app’s steps. The [example collection](https://github.com/furnish-self-service/self-service-example) shows complete working definitions.
+1. Run `furnish check` at the repository root. Resolve validation errors before publishing.
+2. Add the collection to Furnish on a test device. Run `furnish install gimp --dry-run` and verify the selected package manager and package name.
+3. Test installation and removal on each target platform. Commit your changes and [publish the revision](collection-updates.md) that users should receive.
+
+See the [example collection](https://github.com/furnish-self-service/self-service-example) for complete definitions.
 
 | What you want to do | Guide |
 |---|---|
@@ -51,11 +61,11 @@ Run `furnish check` from the repository root, then add the repository to Furnish
 
 ## Private repositories
 
-A collection can be a private repository:
+Choose how users authenticate to the Git host.
 
-- Over HTTPS, furnish asks for a username and a password or access token when the server requires one, keeps them in the system's credential store, and sends them to that repository only. On the command line: `furnish collection add <url> --username alice`, which asks for the password, or `--password-stdin` for scripts.
-- Over SSH, furnish uses git as it is set up: your keys, `ssh-agent` and `~/.ssh/config`. Connect to the server once with `ssh` to accept its host key.
+- **HTTPS**. Furnish stores credentials in the operating system’s credential store and sends them only to the repository that requested them. Run `furnish collection add <url> --username alice` to enter a password or access token at the prompt. For automation, use `--password-stdin`.
+- **SSH**. Furnish uses your existing Git configuration, SSH keys, `ssh-agent` and `~/.ssh/config`. Connect once with `ssh` to verify the server’s host key.
 
-git's own credential helpers and credentials in the URL also work.
+Git credential helpers and credentials in the URL also work. For centrally managed access, see [Organization sign-in](sign-in.md).
 
 ![The add form with the login fields for a private HTTPS repository.](images/private-collection.webp)

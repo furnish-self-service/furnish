@@ -1,14 +1,16 @@
 ---
-title: Organization sign-in
+title: Configure organization sign-in
 order: 33
 group: Administrators
 previous: admins
 ---
-# Organization sign-in
+# Configure organization sign-in
 
 ## Sign-in without a VPN
 
-If your collections live on an internal git server, give furnish an address on the internet, such as `furnish.myorg.tld`. People add the address, sign in with your organization's account in the browser, and furnish fetches the collections through it. Nobody needs a VPN for furnish, and the git server stays internal.
+Give users one Furnish address, such as `furnish.myorg.tld`, to access private collections without a VPN. They add the address in **Collections** and sign in with their work account in the browser.
+
+[Deploy a reverse proxy](endpoint.md) to expose only the required endpoints. The Git server stays on your internal network.
 
 The address serves a description at `https://furnish.myorg.tld/.well-known/furnish.json`:
 
@@ -23,29 +25,40 @@ The address serves a description at `https://furnish.myorg.tld/.well-known/furni
 }
 ```
 
-furnish signs people in with OpenID Connect (authorization code with PKCE; the client is public, furnish holds no secret), keeps the sign-in in the system's credential store, and renews it. It sends the token only to the address. The address must use https, and so must the identity provider; its `/.well-known/openid-configuration` must name exactly the `issuer` of `furnish.json`. A sign-in belongs to the issuer and client ID it came from: if `furnish.json` names another one later, people sign in again.
+### Register a public OpenID Connect client
 
-furnish fetches `furnish.json` again each time it updates all collections: when the app starts (if it updates on launch), at the update interval, and with "Update all" or `furnish collection update`. Changes to the description reach people who added the address themselves without them adding it again. If the address doesn't answer, furnish keeps the description it has. If the new description fails the checks above, furnish also keeps the old one and shows why when people update their collections.
+Use the authorization code flow with PKCE. Furnish is a public client and holds no client secret. It stores sign-in credentials in the operating system’s credential store, renews the session and sends the ID token only to the configured endpoint.
 
-When the address lists a new collection, furnish adds it for people who added the address themselves and asks its questions, as when they add a collection; the address's `parameters` can answer them. It doesn't add a collection whose name a preset collection or one of the person's own collections from another URL has, and says so when people update their collections. A collection the person removed isn't added again, also if the address stops listing it and lists it again later; adding the address again brings it back. For an address the policy lists, new collections become presets.
+Both the endpoint and identity provider must use HTTPS. Check that the issuer in `/.well-known/openid-configuration` matches `issuer` in `furnish.json` exactly. If you change the issuer or client ID, users must sign in again.
 
-When the address stops listing a collection, furnish keeps it and the apps installed from it, and people can remove it. The address's defaults no longer apply to it, and its updates fail once the address no longer serves it. For an address the policy lists, the collection stops being a preset.
+### Plan changes to the discovery document
 
-To make the address's collections presets, list it in the policy: `"endpoints": ["furnish.myorg.tld"]`. With `"usersCanAdd": false` in `collections`, people can only add the addresses the policy lists, and furnish ignores others they added before.
+Furnish refreshes `furnish.json` on each full collection update. These run at launch if enabled, on the configured schedule, through **Update all** or with `furnish collection update`. If the endpoint is unavailable or the new document fails validation, Furnish keeps the last valid document. Users can run a collection update to see validation errors.
 
-What an address sets works like the policy's settings, as defaults that never lock anything; the policy wins where both set something. An address only sets things for its own collections, the ones its `furnish.json` lists:
+| Change | Effect on devices |
+|---|---|
+| Add a collection | Users who added the endpoint receive the collection and any setup questions. Supply `parameters` to prefill answers. For a policy-managed endpoint, new collections become presets. |
+| Reuse an existing name | A preset or a user collection with a different URL takes precedence. Furnish reports the conflict during the update. |
+| Relist a collection a user removed | Furnish respects that choice. The user can add the endpoint again to restore the collection. |
+| Stop listing a collection | Furnish keeps the checkout and installed apps. Endpoint defaults stop applying and a preset becomes removable. Updates fail when the endpoint stops serving the repository. |
+
+### Enforce access through policy
+
+Set `"endpoints": ["furnish.myorg.tld"]` in [device policy](policies.md) to make the endpoint’s collections presets. With `"usersCanAdd": false` in `collections`, users can add only approved endpoints. Furnish ignores any other endpoints they previously added.
+
+Endpoint settings supply defaults only for the collections listed in `furnish.json`. Only device policy can lock settings. Policy takes precedence if both sources set a value.
 
 | Field | What it may set |
 |---|---|
 | `autoInstall` | apps of its own collections (`acme/vpn`) |
 | `parameters` | values for its own collections and their apps |
-| `settings` | `startAtSignIn`, `updateOnLaunch`, `updateIntervalMinutes`, `loadAwareUpdates`, `reporting`, `reportHostname`, `language` and `fallbackLanguage` for everything; `checkoutDepth`, `blobsOnDemand`, `fallback`, `fallbackMaxAgeDays` and `chooseVersion` for its own collections. furnish ignores other keys, such as `selfUpdate`. Give a value plainly (`"reporting": "errors"`) or in the policy's form (`{ "value": "errors" }`, where furnish ignores `locked`). A value that isn't valid for its setting is ignored and the address's other settings still apply; `furnish settings` names what it ignored, and so does the app at the top of its Settings page. |
-| `branding` | the app's name and colors, and a logo and tray icon from its own collections. Only one address brands the app: the first one the policy lists that has `branding`; without addresses in the policy, the first address the person added. |
+| `settings` | `startAtSignIn`, `updateOnLaunch`, `updateIntervalMinutes`, `loadAwareUpdates`, `reporting`, `reportHostname`, `language` and `fallbackLanguage` for everything; `checkoutDepth`, `blobsOnDemand`, `fallback`, `fallbackMaxAgeDays` and `chooseVersion` for its own collections. Furnish ignores other keys, such as `selfUpdate`. Give a value plainly (`"reporting": "errors"`) or in the policy's form (`{ "value": "errors" }`, where Furnish ignores `locked`). A value that isn't valid for its setting is ignored and the address's other settings still apply; `furnish settings` names what it ignored, and so does the app at the top of its Settings page. |
+| `branding` | the app's name and colors, and a logo and tray icon from its own collections. Only one address brands the app: the first one the policy lists that has `branding`; without addresses in the policy, the first address the user added. |
 
-An address the person added doesn't count as owning a collection the policy presets, or a collection of the person's that comes from another URL.
+An address the user added doesn't count as owning a collection the policy presets, or a collection of the user's that comes from another URL.
 
 ## Onboarding links
 
-A link like `furnish://add?endpoint=furnish.myorg.tld`, for example in an onboarding email, opens furnish and asks before adding anything. The dialog shows the address, where people sign in (the identity provider's host), the apps the address installs right away, whether it turns reports on, and whether it changes the app's name and colors. Links only add furnish addresses, never git URLs or folders. `furnish collection add furnish.myorg.tld` prints the same before signing in.
+A link like `furnish://add?endpoint=furnish.myorg.tld`, for example in an onboarding email, opens Furnish and asks before adding anything. The dialog shows the address, where users sign in (the identity provider's host), the apps the address installs right away, whether it turns reports on, and whether it changes the app's name and colors. Links only add Furnish addresses, never Git URLs or folders. `furnish collection add furnish.myorg.tld` prints the same before signing in.
 
 For app and kit actions, see [Share an app or kit](using.md#share-an-app-or-kit).

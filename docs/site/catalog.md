@@ -1,10 +1,14 @@
 ---
-title: Kits and catalog presentation
+title: Organize the app catalog
 order: 27
 group: Collection authors
 previous: collections
 ---
-# Kits and catalog presentation
+# Organize the app catalog
+
+Use [kits](#kits) to group apps that users install together. Use [recommendations](#recommendations) to help users find individual apps for their role. A recommendation affects discovery. Use [device policy](policies.md) to install apps at first launch or restrict collection sources.
+
+For example, a design kit can include a required image editor and an optional font manager. Give each app a recognizable name, an icon and a short description of what it does.
 
 ## Descriptions
 
@@ -65,7 +69,7 @@ items:
 
 ## Questions and options
 
-`collection.yaml` declares options that all of the collection's apps can use. An option marked `required` is a question: furnish asks it when the collection is added, and at each start until someone answers.
+`collection.yaml` declares options that all of the collection's apps can use. An option marked `required` is a question: Furnish asks it when the collection is added, and at each start until someone answers.
 
 ```yaml
 icon: icons/collection.svg
@@ -80,7 +84,7 @@ parameters:
       - { value: office, label: Office work }
 ```
 
-An option with `allowedValues` is shown as a list to choose from. An app uses an option by declaring it as a DSC parameter, then uses it in conditions and properties. furnish takes an option's value from the first of these that sets it: a locked value in the admin policy, the user's value for the app, the policy's default for the app, the user's value for the collection, the policy's default for the collection, the default in `collection.yaml`, the app's own default. A value is used as it is: text that starts with `[` is not evaluated as a DSC expression, except the app's own default.
+An option with `allowedValues` is shown as a list to choose from. An app uses an option by declaring it as a DSC parameter, then uses it in conditions and properties. Furnish takes an option's value from the first of these that sets it: a locked value in the admin policy, the user's value for the app, the policy's default for the app, the user's value for the collection, the policy's default for the collection, the default in `collection.yaml`, the app's own default. A value is used as it is: text that starts with `[` is not evaluated as a DSC expression, except the app's own default.
 
 For a folder path, add `folder: true` to a string option in `collection.yaml`:
 
@@ -141,12 +145,12 @@ parameters:                # options and questions of collection.yaml and of the
 
 Every entry is optional. The texts in the app files, kit files and `collection.yaml` are in English unless `collection.yaml` names another language, for example `language: de`.
 
-For each text, furnish shows the first of these that exists:
+For each text, Furnish shows the first of these that exists:
 
 1. the translation into the app's language, the one set under Language or the system's,
-2. the translation into the fallback language, English unless people or the policy choose another,
+2. the translation into the fallback language, English unless users or the policy choose another,
 3. the text as written in the collection.
 
-A translation file for `pt` also serves people who use `pt-BR`, and the other way round. If the app's language or the fallback language is the collection's own `language`, furnish shows the collection's texts. A collection written in German with `language: de` shows its texts to German speakers, and to everyone else when it has no translation for them.
+A translation file for `pt` also serves users who use `pt-BR`, and the other way round. If the app's language or the fallback language is the collection's own `language`, Furnish shows the collection's texts. A collection written in German with `language: de` shows its texts to German speakers, and to everyone else when it has no translation for them.
 
 The sidebar lists each category once, even if several collections use it. If they translate it differently, the sidebar uses the translation of the first collection in alphabetical order. Search looks at the texts in the app's language, in the fallback language and as written in the collection, so an English word finds an app on a German screen. Reports and logs use IDs, and so do commands such as `furnish install`. `furnish list` shows the IDs with the translated texts.

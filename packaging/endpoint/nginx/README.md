@@ -1,9 +1,8 @@
-# furnish endpoint with nginx
+# Furnish endpoint with nginx
 
-This variant runs `nginx:1.30.6-alpine` as the proxy instead of Caddy. It behaves like the Caddy
-variant described in [the endpoint setup](https://furnish-self-service.github.io/docs/alpha/endpoint.html): same allowlist, same token check through
-oauth2-proxy, same deploy token handling and the same `POST /v1/logs` forwarding to the OTLP receiver.
-The configuration is [`default.conf.template`](default.conf.template).
+Use nginx (`nginx:1.30.6-alpine`) with oauth2-proxy to validate tokens. The [nginx template](default.conf.template) restricts GitLab requests to the configured collection paths, supplies the deploy token and forwards `POST /v1/logs` to the OTLP receiver.
+
+Complete the [shared endpoint setup](https://furnish-self-service.github.io/docs/alpha/endpoint.html) before starting the proxy.
 
 ## Start
 
@@ -63,7 +62,7 @@ DNS server, change the `resolver` line.
 
 A `git-upload-pack` request may be at most 32 MiB, a report at most 1 MiB. Git requests are
 limited to 2 a second on average, in bursts of up to 60, per token (`limit_req` with the
-`Authorization` header as key), so people behind one address don't share a limit. nginx applies
+`Authorization` header as key), so users behind one address don't share a limit. nginx applies
 the limit before the token check, so tokens that fail the check count too, each under its own
 key.
 

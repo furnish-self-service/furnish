@@ -1,14 +1,24 @@
 ---
-title: Command steps
+title: Apply settings with commands
 order: 26
 group: Collection authors
 previous: collections
 ---
-# Command steps
+# Apply settings with commands
+
+Use `Furnish/Command` when a tool manages its own settings. Write a test that detects the desired state so repeated installations leave a correctly configured device unchanged.
 
 ## Furnish/Command
 
-A setting that a tool must apply itself. `test` runs a command and checks its result: the exit code (`exitCode`, default 0), its output (`output`, or `file` for a file's content, see below), or a place in its JSON output (`jsonPath`, and `value` to compare with). `set` runs only when the test fails. `remove`, if given, runs on uninstall whatever the test says, since a failing test can also mean a setting that is there but outdated. So `remove` must succeed when there is nothing to remove. `remove: keep` leaves the setting in place on uninstall (see below). Without `remove`, furnish doesn't offer to uninstall the app. Commands are lists of the program and its arguments, run without a shell. A program that isn't installed makes the app show "Needs" with its name.
+Pass the executable and its arguments as a list. Furnish runs the program directly, without a shell. If the executable is missing, the app shows **Needs** and the program name.
+
+| Property | When Furnish runs it |
+|---|---|
+| `test` | Before applying a change. Check the exit code (`exitCode` defaults to 0), compare output with `output` or `file`, or select a JSON field with `jsonPath` and compare it with `value`. |
+| `set` | Only when `test` fails. |
+| `remove` | On uninstall, even if `test` fails. A failed test can mean a setting exists with an outdated value. |
+
+Make `remove` succeed if the setting is already absent. Use `remove: keep` to leave the setting in place. If you omit `remove`, Furnish won’t offer to uninstall the app.
 
 On macOS and Linux, commands running as the signed-in user search the absolute directories on the inherited `PATH` first, then `~/.local/bin`, `/opt/homebrew/bin`, and `/usr/local/bin`. This also lets scripts find their interpreters and helper programs when Furnish starts from the Finder or a desktop menu. Elevated commands use their inherited `PATH`.
 
@@ -38,7 +48,7 @@ On macOS and Linux, commands running as the signed-in user search the absolute d
 
 ## Arguments and removal
 
-An argument that starts with `~/`, or is just `~`, stands for the home folder, the same way as in paths, so one step covers every system. A `~` elsewhere in an argument, as in `--config=~/x`, is passed on as it is. For an argument that must start with `~/` itself, write `~~/`; furnish passes it on with one `~`. The steps preview shows the arguments with `~/`:
+An argument that starts with `~/`, or is just `~`, stands for the home folder, the same way as in paths, so one step covers every system. A `~` elsewhere in an argument, as in `--config=~/x`, is passed on as it is. For an argument that must start with `~/` itself, write `~~/`; Furnish passes it on with one `~`. The steps preview shows the arguments with `~/`:
 
 ```yaml
 - name: VPN connection
@@ -72,7 +82,7 @@ An app whose steps are all kept still tests as installed after uninstalling, so 
 
 ## Compare a command with a file
 
-Many tools keep their own copy of a file the app writes, and the test is whether that copy still matches the file. `file` compares the output with the file's content instead of a fixed text. The path is absolute or starts with `~/`. `ignoreLines`, a regular expression, leaves out the lines it matches, in the output and in the file (or in `output`). furnish also ignores Windows line ends, spaces at the end of a line, and blank lines at the start and end, so this works the same on Windows, macOS and Linux, without a shell. The steps preview names the command and the file, and if they differ, it shows the differing lines as for a file change, or only how many if only the file's owner may read it. A file that the account checking the app's status may not read counts as matching, as with the file resources.
+Many tools keep their own copy of a file the app writes, and the test is whether that copy still matches the file. `file` compares the output with the file's content instead of a fixed text. The path is absolute or starts with `~/`. `ignoreLines`, a regular expression, leaves out the lines it matches, in the output and in the file (or in `output`). Furnish also ignores Windows line ends, spaces at the end of a line, and blank lines at the start and end, so this works the same on Windows, macOS and Linux, without a shell. The steps preview names the command and the file, and if they differ, it shows the differing lines as for a file change, or only how many if only the file's owner may read it. A file that the account checking the app's status may not read counts as matching, as with the file resources.
 
 Set `ignoreLineOrder: true` on `test` or `present` when the tool reorders lines and their order is immaterial. With either `file` or `output`, Furnish filters `ignoreLines` first and then compares how often each remaining line occurs. The file diff shows only excess or missing occurrences. Leave this option off for order-sensitive input, including ordered rules and structured data where moving a line between blocks changes its meaning.
 

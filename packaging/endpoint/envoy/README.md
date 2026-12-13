@@ -1,8 +1,8 @@
-# furnish endpoint with Envoy
+# Furnish endpoint with Envoy
 
-This variant runs the endpoint behind Envoy instead of Caddy. It lets through the same requests,
-checks tokens with the same oauth2-proxy and sends reports to the same OTLP receiver, so the
-[endpoint setup](https://furnish-self-service.github.io/docs/alpha/endpoint.html) applies, apart from the points below.
+Use Envoy with oauth2-proxy to authorize catalog requests. Envoy applies the same path restrictions as Caddy and forwards installation reports to the shared OTLP receiver. Review the Envoy-specific settings below before starting the deployment.
+
+Complete the [shared endpoint setup](https://furnish-self-service.github.io/docs/alpha/endpoint.html) before starting the proxy.
 
 ## Start
 
@@ -42,7 +42,7 @@ admin listener, because its `/config_dump` would show the tokens.
 Envoy's `ext_authz` filter accepts only status 200 from the authorization service, while
 oauth2-proxy's `/oauth2/auth` answers 202. The check therefore goes through a second listener on
 `127.0.0.1:10000` inside the container. It checks the `Authorization: Bearer` format, asks
-oauth2-proxy, and turns its 202 into 200 with a local reply mapper. The user's e-mail
+oauth2-proxy, and turns its 202 into 200 with a local reply mapper. The user's email
 (`X-Auth-Request-Email`) is kept on the way.
 
 The 502 for a deploy token that GitLab rejects comes from Envoy's `custom_response` filter, which
@@ -59,7 +59,7 @@ reaches the buffer filter in pieces and gets 413; a report that declares more th
 413 at once. The overload manager stops accepting connections beyond 5000 and stops taking
 requests when Envoy's heap reaches 98% of 1 GiB.
 
-Git requests are limited per user with the `local_ratelimit` filter: it keys on the e-mail
+Git requests are limited per user with the `local_ratelimit` filter: it keys on the email
 address from the token check and allows 2 requests a second on average, in bursts of up to 60.
 
 `furnish.json` is read when Envoy starts. Restart the proxy after changing it:

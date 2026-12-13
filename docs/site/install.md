@@ -6,18 +6,22 @@ previous: index
 ---
 # Install Furnish
 
-## Install furnish
+Choose an installation scope. If IT already deployed Furnish, [connect to your catalog](index.md#add-a-collection). If you don’t have administrator rights, [install for your account](user-install.md).
 
-| Platform | Install for everyone on this computer |
+<a id="install-furnish"></a>
+
+## Install for all users
+
+| Platform | Installation method |
 |---|---|
 | Windows x64 | Run the [Windows MSI](https://furnish-self-service.github.io/furnish/stable/furnish-windows.msi). It includes Git and Git LFS. If SmartScreen warns and your organization permits it, choose **More info → Run anyway**. |
-| macOS on Apple silicon | Open the [disk image](https://furnish-self-service.github.io/furnish/stable/furnish-macos.dmg), drag **furnish.app** into `/Applications` and open it there. Allow it under **System Settings → Privacy & Security → Open Anyway** if prompted. The app includes Git LFS. For Git, run `xcode-select --install` if needed. |
+| macOS on Apple silicon | Open the [disk image](https://furnish-self-service.github.io/furnish/stable/furnish-macos.dmg), drag **furnish.app** into `/Applications` and open it there. If your organization permits it, allow it under **System Settings → Privacy & Security → Open Anyway** if prompted. The app includes Git LFS. For Git, run `xcode-select --install` if needed. |
 | Linux x86-64 | Follow the [distribution-specific package instructions](https://furnish-self-service.github.io/#install). DEB and RPM packages install Git and Git LFS and update with your package manager. |
 | NixOS | Enable the [Furnish NixOS module](nixos.md). |
 
 ## Install Furnish without administrator rights
 
-Use the [current-user instructions](user-install.md) on Windows, macOS or Linux. Running Furnish as your account still requires approval for catalog steps that change the system.
+Use the [current-user instructions](user-install.md) on Windows, macOS or Linux. System-wide changes can still require administrator approval. Check **Steps** before installing an app.
 
 ## Homebrew
 
@@ -33,7 +37,7 @@ Drag `furnish.app` from the disk image into Applications and open it there. In *
 
 ## Build from source
 
-To build from source you need git, Rust 1.91 or later and, for the desktop app, Node.js and on Linux WebKitGTK 4.1:
+To build from source you need Git, Rust 1.91 or later and, for the desktop app, Node.js and on Linux WebKitGTK 4.1:
 
 ```sh
 git clone https://github.com/furnish-self-service/furnish.git && cd furnish

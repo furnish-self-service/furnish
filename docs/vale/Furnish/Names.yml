@@ -1,0 +1,11 @@
+extends: substitution
+message: "Write '%s' in prose. Use code formatting for the literal '%s'."
+level: error
+ignorecase: false
+swap:
+  'git (repository|repositories|server|commit|branch|tag|URL|history|checkout|remote|mirror)': 'Git $1'
+  'furnish (service|desktop app|address|version|endpoint|catalog|policy)': 'Furnish $1'
+  'NixOs': 'NixOS'
+  'Github': 'GitHub'
+  'Gitlab': 'GitLab'
+  'MacOS': 'macOS'

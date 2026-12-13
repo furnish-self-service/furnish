@@ -1,9 +1,8 @@
-# furnish endpoint with Caddy
+# Furnish endpoint with Caddy
 
-Caddy (`caddy:2.11.9-alpine`) gets and renews a Let's Encrypt certificate by itself when
-`FURNISH_TLS` is an e-mail address; with `/certs/tls.crt /certs/tls.key` it uses your own. It asks
-oauth2-proxy about each token. The rest of the setup is in
-[the endpoint setup](https://furnish-self-service.github.io/docs/alpha/endpoint.html).
+Use Caddy (`caddy:2.11.9-alpine`) for automatic TLS certificate renewal. Set `FURNISH_TLS` to an email address for Let’s Encrypt or to `/certs/tls.crt /certs/tls.key` to supply your own certificate. Caddy delegates token checks to oauth2-proxy.
+
+Complete the [shared endpoint setup](https://furnish-self-service.github.io/docs/alpha/endpoint.html) before starting the proxy.
 
 ## Start
 
@@ -34,7 +33,7 @@ For a Let's Encrypt certificate, ports 80 and 443 must be reachable from the int
 ## Limits
 
 Caddy has no rate limit without a plugin, and the official image has none, so this variant
-doesn't limit how many git requests a user makes. The other four proxies allow 2 a second on
+doesn't limit how many Git requests a user makes. The other four proxies allow 2 a second on
 average, in bursts of up to 60. If you need a limit with Caddy, build an image with
 [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) or put a limit in front of it.
 

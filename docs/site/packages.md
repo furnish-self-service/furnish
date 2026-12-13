@@ -1,14 +1,24 @@
 ---
-title: Packages and installers
+title: Install packages and bundled installers
 order: 22
 group: Collection authors
 previous: collections
 ---
-# Packages and installers
+# Install packages and bundled installers
+
+Choose a resource based on how you distribute the app.
+
+| Software source | Resource | What to provide |
+|---|---|---|
+| A package manager on the target device | [`Furnish/Package`](#furnish-package) | Package name and any platform-specific IDs |
+| An installer in your collection or a download URL | [`Furnish/Installer`](#furnish-installer) | File path or URL with a SHA-256 checksum |
+| A declarative NixOS or Home Manager configuration | [`Furnish/NixOS`](nix-resources.md) | Packages or module options |
+
+For security fixes, [set version requirements](versions.md) and check which versions each target can install.
 
 ## Furnish/Package
 
-Installs a package with a system, per-user or collection package manager. The default on Windows is winget. On macOS and Linux, Furnish checks pacman, apt, dnf, zypper, brew and nix in that order.
+Use the package manager already available on the target device. Furnish defaults to WinGet on Windows. On macOS and Linux, it checks `pacman`, `apt`, `dnf`, `zypper`, `brew` and `nix` in that order. To require a specific manager, set `packageManager`.
 
 | Property | Meaning |
 |---|---|
@@ -19,10 +29,16 @@ Installs a package with a system, per-user or collection package manager. The de
 | `namesByManager` | Package names keyed by package manager, such as `brew`, `pacman` or `winget` |
 | `flake` | Collection-relative folder containing `flake.nix` for a Nix profile install |
 | `nixpkgs` | An explicit flake for a Nix profile install. Profile installs default to the registry’s `nixpkgs`. Declarative installs use the configuration’s locked nixpkgs. |
-| `command` | A program the package provides, for example `claude`. If the package manager doesn't have the package but the program is there, the app shows as installed outside furnish |
+| `command` | A program the package provides, for example `claude`. If the package manager doesn't have the package but the program is there, the app shows as installed outside Furnish |
 | `versions` | The versions that are acceptable (see [Required versions](versions.md#required-versions)) |
 
-Furnish first looks up the Linux distribution's `ID` from `os-release`, then each entry in `ID_LIKE` in the order the distribution lists them. If none match, it looks up the selected package manager in `namesByManager`, then falls back to `name`. macOS and Windows start with the package manager lookup.
+### Resolve a package name across platforms
+
+1. On Linux, Furnish checks `namesByDistribution` for the `ID` in `os-release`. If the ID has no match, Furnish checks each `ID_LIKE` entry in order.
+2. On any platform, if no distribution override applies, Furnish looks for the selected manager in `namesByManager`.
+3. If neither mapping supplies a name, Furnish uses `name`.
+
+For example, the following package can have different IDs on a custom Linux distribution and on Debian.
 
 ```yaml
 - name: Company tools
@@ -54,9 +70,9 @@ When this step selects Nix on a machine with a configured Furnish apps input, th
 
 When migrating an existing collection, move each per-manager property into `namesByManager`. For example, replace `pacmanName: libreoffice-fresh` with `namesByManager: { pacman: libreoffice-fresh }`.
 
-Many tools are also installed some other way: with npm or pip, with the vendor's own installer, or with another package manager. With `command`, such an app shows as installed outside furnish, and furnish neither installs it a second time nor updates or removes it. furnish looks for the program on `PATH`, then in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` (on Windows, in `~\.local\bin` and npm's folder in `%APPDATA%`), and never runs it. If the package manager is missing, the app shows as installed when the program is there, and as needing the package manager when it isn't.
+Many tools are also installed some other way: with npm or pip, with the vendor's own installer, or with another package manager. With `command`, such an app shows as installed outside Furnish, and Furnish neither installs it a second time nor updates or removes it. Furnish looks for the program on `PATH`, then in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` (on Windows, in `~\.local\bin` and npm's folder in `%APPDATA%`), and never runs it. If the package manager is missing, the app shows as installed when the program is there, and as needing the package manager when it isn't.
 
-On macOS, Homebrew packages also recognize vendor-installed apps without a `command`. For example, a package named `viscosity` recognizes `/Applications/Viscosity.app` as installed outside furnish. Furnish checks the app bundles named by the cask in `/Applications` and `~/Applications`. These apps satisfy dependencies and keep their original update and uninstall method.
+On macOS, Homebrew packages also recognize vendor-installed apps without a `command`. For example, a package named `viscosity` recognizes `/Applications/Viscosity.app` as installed outside Furnish. Furnish checks the app bundles named by the cask in `/Applications` and `~/Applications`. These apps satisfy dependencies and keep their original update and uninstall method.
 
 After a package step succeeds, Furnish remembers its manager and resolved package name for this app and step. For Zero Install it also remembers the feed. Installing a higher-priority manager later keeps status checks, updates, and removal with the original manager. If that manager is missing, restore it to manage the installed package. A successful uninstall clears the record so a fresh install can select a manager again. Existing installations without a record use normal manager selection.
 
@@ -154,7 +170,7 @@ Installs a `.deb`, `.rpm`, `.pkg`, `.dmg`, `.msi` or `.exe` from the collection 
     file: installers/vpn.msi
 ```
 
-`file` is a path inside the collection. furnish refuses a path that leads outside it, also through a symbolic link, and the resource refuses to install a symbolic link. `versions` lists the versions that are acceptable (see [Required versions](versions.md#required-versions)).
+`file` is a path inside the collection. Furnish refuses a path that leads outside it, also through a symbolic link, and the resource refuses to install a symbolic link. `versions` lists the versions that are acceptable (see [Required versions](versions.md#required-versions)).
 
 To use a vendor download, set `url` and `sha256`. For example, an app that depends on Homebrew can name this installer as a dependency:
 
@@ -173,4 +189,4 @@ Use an HTTPS URL whose path ends in the installer extension, and pin the 64 hexa
 
 Set `command` to a program the installer provides when users may already have installed it another way. Furnish checks the installer's receipt, bundle or registered product first. If that identity is absent and the executable exists, Furnish shows its path as installed outside Furnish and leaves updates and removal to the original installation method. For Homebrew installed with `install.sh`, `command: brew` also finds the executable in `/opt/homebrew/bin` or `/usr/local/bin` when those directories are missing from the desktop app's PATH.
 
-For macOS packages, furnish can read a single receipt identifier from the verified download. Set `packageId` to choose a receipt explicitly or detect an existing installation before downloading the package. For disk images, set `app` to the bundle name. On Windows, `productCode` identifies an MSI before download, and an EXE uses `displayName` and `installArgs` as it does for a collection file. When the package identity comes from the installer, furnish uses the cached file for removal and retrieves it again if necessary.
+For macOS packages, Furnish can read a single receipt identifier from the verified download. Set `packageId` to choose a receipt explicitly or detect an existing installation before downloading the package. For disk images, set `app` to the bundle name. On Windows, `productCode` identifies an MSI before download, and an EXE uses `displayName` and `installArgs` as it does for a collection file. When the package identity comes from the installer, Furnish uses the cached file for removal and retrieves it again if necessary.

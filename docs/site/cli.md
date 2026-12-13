@@ -1,15 +1,17 @@
 ---
-title: Command line
+title: Use the Furnish CLI
 order: 7
 group: Using Furnish
 ---
-# Command line
+# Use the Furnish CLI
 
-The `furnish` command does what the app does. `furnish --help` and `furnish <command> --help` list all options.
+Use the `furnish` CLI to preview changes, install apps and manage collections from a terminal or script. Run `furnish --help` for commands or `furnish <command> --help` for options.
 
-On macOS, Homebrew sets up the command when it installs furnish. If you dragged furnish from a disk image, [enable the Terminal command in Settings](install.md#terminal-command-for-the-macos-download).
+On macOS, Homebrew sets up the command when it installs Furnish. If you dragged Furnish from a disk image, [enable the Terminal command in Settings](install.md#terminal-command-for-the-macos-download).
 
 ## Install and update apps
+
+List available apps and preview GIMP’s installation before running it. The final command upgrades eligible apps across your collections.
 
 ```sh
 furnish list
@@ -27,7 +29,7 @@ furnish upgrade
 | Apply changed options | `furnish reinstall <app>` |
 | Include apps with automatic updates disabled | `furnish upgrade --all` |
 
-Use `-v` to show output from DSC and the package manager.
+If an operation fails, repeat it with `-v` to inspect DSC and package manager output.
 
 ## Manage collections
 

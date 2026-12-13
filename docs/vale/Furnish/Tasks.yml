@@ -1,0 +1,13 @@
+extends: existence
+message: "Name the action and what it changes. Avoid '%s'."
+level: error
+ignorecase: true
+tokens:
+  - 'enforce what people get'
+  - 'get on with their work'
+  - 'updates arrive by themselves'
+  - 'running in an afternoon'
+  - 'seamlessly'
+  - 'effortlessly'
+  - 'simply (?:click|install|run)'
+  - 'just (?:click|install|run)'
