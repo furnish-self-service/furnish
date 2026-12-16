@@ -601,6 +601,7 @@ export const pl: Record<keyof typeof en, Entry> = {
   'nixos.installInto.system': 'Konfiguracja NixOS',
   'nixos.installInto.home': 'Home Manager',
   'nixos.installs': 'Inne aplikacje furnish instaluje poleceniem <code>nix profile</code> w profilu użytkownika albo przez usługę furnish we wspólnym profilu dla wszystkich.',
+  'changelog.dockIcon': "W systemie macOS ikona w Docku ma teraz taki sam rozmiar jak ikony innych aplikacji.",
   'changelog.managedNix': "Administratorzy mogą ograniczyć instalację opcjonalnych pakietów Nix do profili i ustalić zatwierdzone źródło pakietów.",
   'changelog.withdrawal': "Gdy organizacja wycofa aplikację, Furnish pokaże powód i sprawdzi, czy może ją bezpiecznie usunąć.",
   'changelog.deviceId': "Organizacja może używać tego samego identyfikatora urządzenia w raportach wszystkich osób korzystających z tego komputera.",
