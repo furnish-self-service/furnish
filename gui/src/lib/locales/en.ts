@@ -581,6 +581,7 @@ export const en = {
   'nixos.installInto.system': 'NixOS configuration',
   'nixos.installInto.home': 'Home Manager',
   'nixos.installs': 'furnish installs other apps with <code>nix profile</code> into your user profile, or through the furnish service into a shared profile for everyone.',
+  'changelog.dockIcon': "On macOS, the Dock icon is now the same size as other apps' icons.",
   'changelog.managedNix': "Administrators can keep optional Nix packages in profiles and pin an approved package source.",
   'changelog.withdrawal': "When your organization withdraws an app, Furnish shows the reason and checks whether it can safely remove the app.",
   'changelog.deviceId': "Your organization can use one reporting ID for everyone who uses this computer.",

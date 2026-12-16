@@ -584,6 +584,7 @@ export const nl: Record<keyof typeof en, Entry> = {
   'nixos.installInto.system': 'NixOS-configuratie',
   'nixos.installInto.home': 'Home Manager',
   'nixos.installs': 'Andere apps installeert furnish met <code>nix profile</code> in uw gebruikersprofiel, of via de furnish-service in een gedeeld profiel voor iedereen.',
+  'changelog.dockIcon': "Op macOS is het Dock-pictogram nu even groot als dat van andere apps.",
   'changelog.managedNix': "Beheerders kunnen optionele Nix-pakketten alleen in profielen laten installeren en een goedgekeurde pakketbron vastzetten.",
   'changelog.withdrawal': "Als je organisatie een app intrekt, toont Furnish de reden en controleert het of de app veilig kan worden verwijderd.",
   'changelog.deviceId': "Je organisatie kan voor iedereen die deze computer gebruikt dezelfde apparaat-ID in rapporten gebruiken.",
