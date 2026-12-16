@@ -4,7 +4,7 @@
 //! furnish.desktop and its per-user branding override. macOS windows have no icon; the Dock icon set here
 //! lasts while furnish runs.
 
-use std::{fs, path::PathBuf, sync::Mutex, time::SystemTime};
+use std::{fs, path::{Path, PathBuf}, sync::Mutex, time::SystemTime};
 
 use furnish::catalog;
 use tauri::{AppHandle, Manager};
@@ -34,7 +34,7 @@ pub fn refresh(app: &AppHandle, name: &str) {
         eprintln!("warning: can't change the window title: {err:#}");
     }
     let rgba = key.1.as_ref().and_then(|(path, _)| {
-        crate::tray_icon::render_file(path, SIZE)
+        render(path, cfg!(target_os = "macos"))
             .inspect_err(|err| eprintln!("warning: window icon: can't show the branding logo {}: {err:#}", path.display()))
             .ok()
     });
@@ -58,6 +58,24 @@ pub fn refresh(app: &AppHandle, name: &str) {
     #[cfg(target_os = "macos")]
     dock::set(app, rgba);
     *shown = Some(key);
+}
+
+/// The logo as a SIZE x SIZE RGBA image. `inset`: on Apple's icon grid, where the artwork fills
+/// 824 of 1024 points, centered; a logo filling the square looks larger than every other icon in
+/// the Dock.
+fn render(path: &Path, inset: bool) -> anyhow::Result<Vec<u8>> {
+    if !inset {
+        return crate::tray_icon::render_file(path, SIZE);
+    }
+    let inner = SIZE * 824 / 1024;
+    let offset = (SIZE - inner) / 2;
+    let art = crate::tray_icon::render_file(path, inner)?;
+    let mut rgba = vec![0; (SIZE * SIZE * 4) as usize];
+    for (y, row) in art.chunks_exact((inner * 4) as usize).enumerate() {
+        let start = (((offset + y as u32) * SIZE + offset) * 4) as usize;
+        rgba[start..start + row.len()].copy_from_slice(row);
+    }
+    Ok(rgba)
 }
 
 #[cfg(target_os = "macos")]
@@ -90,4 +108,36 @@ pub(super) fn png(rgba: &[u8]) -> Result<Vec<u8>, png::EncodingError> {
     writer.write_image_data(rgba)?;
     writer.finish()?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RED_SQUARE: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#f00"/></svg>"##;
+
+    fn alpha(rgba: &[u8], x: u32, y: u32) -> u8 {
+        rgba[((y * SIZE + x) * 4 + 3) as usize]
+    }
+
+    #[test]
+    fn dock_icon_leaves_apples_margin() {
+        let dir = tempfile::tempdir().unwrap();
+        let logo = dir.path().join("logo.svg");
+        fs::write(&logo, RED_SQUARE).unwrap();
+
+        let full = render(&logo, false).unwrap();
+        assert_eq!((alpha(&full, 0, 0), alpha(&full, SIZE - 1, SIZE - 1)), (255, 255));
+
+        let inset = render(&logo, true).unwrap();
+        assert_eq!(inset.len(), (SIZE * SIZE * 4) as usize);
+        // 100 of 1024 points free on each side.
+        let margin = SIZE * 100 / 1024;
+        for (x, y) in [(0, 0), (margin - 1, SIZE / 2), (SIZE / 2, margin - 1), (SIZE - margin, SIZE / 2), (SIZE / 2, SIZE - margin)] {
+            assert_eq!(alpha(&inset, x, y), 0, "transparent at {x},{y}");
+        }
+        for (x, y) in [(SIZE / 2, SIZE / 2), (margin + 1, SIZE / 2), (SIZE - margin - 2, SIZE / 2), (SIZE / 2, margin + 1)] {
+            assert_eq!(&inset[((y * SIZE + x) * 4) as usize..][..4], [255, 0, 0, 255], "red at {x},{y}");
+        }
+    }
 }
