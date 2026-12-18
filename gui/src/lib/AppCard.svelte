@@ -75,7 +75,7 @@
     background: var(--surface);
     border: 1px solid var(--line);
     box-shadow: var(--shadow);
-    transition: transform 0.15s, box-shadow 0.15s;
+    transition: border-color 0.15s, box-shadow 0.15s;
   }
   .card.compact {
     display: grid;
@@ -91,11 +91,11 @@
     .card.compact { grid-template-columns: minmax(0, 1fr); }
   }
   .card:hover {
-    transform: translateY(-2px);
+    border-color: var(--line-strong);
     box-shadow: var(--shadow-raised);
   }
   @media (prefers-reduced-motion: reduce) {
-    .card:hover { transform: none; }
+    .card { transition: none; }
   }
   /* Whole card opens the detail page; the action button sits above this layer. */
   .open {
