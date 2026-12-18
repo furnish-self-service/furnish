@@ -842,10 +842,24 @@ const steps = [
     await click(`${addSource}${order}/option[@value='newest']`);
     await click(button('Add collection'));
     await waitFor('second collection listed', () => find("//li[.//*[normalize-space()='second']]"), 30000);
-    // Its required question comes up right away, as a dropdown with labels.
-    await waitFor('question dialog', () => find("//dialog[@open]//select[@data-question='role']"));
+    // Its required question comes up right away, with all answers visible and none preselected.
+    const roleQuestion = "//dialog[@open]//fieldset[@data-question='role']";
+    await waitFor('question dialog', () => find(roleQuestion));
+    const readable = await wd('POST', s('/execute/sync'), {
+      script: `const group = arguments[0];
+        if (group.querySelector(':checked') || !group.closest('dialog').querySelector('.primary').disabled) return false;
+        const width = group.style.width;
+        group.style.width = '9rem';
+        try {
+          const label = group.querySelector('label span');
+          return label.offsetHeight > parseFloat(getComputedStyle(label).lineHeight) * 1.5
+            && group.scrollWidth <= group.clientWidth + 1;
+        } finally { group.style.width = width; }`,
+      args: [{ [ELEMENT]: await find(roleQuestion) }],
+    });
+    if (!readable) throw new Error('expected an unanswered question with wrapping labels');
     if (!(await text('//dialog[@open]')).includes('What do you work on?')) throw new Error('question text missing');
-    await click("//dialog[@open]//select[@data-question='role']/option[normalize-space()='Design']");
+    await click(`${roleQuestion}/label[normalize-space()='Design']`);
     await click("//dialog[@open]//button[normalize-space()='Save answers']");
     await waitFor('answer saved', () => /"second":\s*\{\s*"role":\s*"design"/.test(log('data/settings.json')));
     const row = "//li[.//*[normalize-space()='second']]";

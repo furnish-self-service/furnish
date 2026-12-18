@@ -4,17 +4,17 @@
   // launch until answered. "Later" postpones: that collection's apps can't be installed meanwhile.
   import FolderInput from './FolderInput.svelte';
   import type { Option } from './api';
-  import { store, unansweredCollections, answerQuestions, postponeQuestions, optionLabel, optionDescription, choiceLabel } from './state.svelte';
+  import { store, unansweredCollections, answerQuestions, postponeQuestions, optionLabel, optionDescription, optionValueLabel } from './state.svelte';
   import { t } from './i18n.svelte';
 
   let dialog = $state<HTMLDialogElement>();
   const collections = $derived(store.asking ? unansweredCollections() : []);
-  /** Answers so far, as JSON (select values), by collection and option. */
+  /** Answers so far, as JSON for choices and plain text for inputs, by collection and option. */
   let answers = $state<Record<string, Record<string, string>>>({});
 
   $effect(() => {
     if (collections.length && dialog && !dialog.open) {
-      // Start at "Choose…" (''): WebKit otherwise shows the first answer as if it were chosen.
+      // Every question starts unanswered, including yes/no questions.
       answers = Object.fromEntries(
         collections.map((c) => [c.name, Object.fromEntries(c.options.filter((o) => o.missing).map((o) => [o.name, '']))]),
       );
@@ -23,7 +23,7 @@
   });
 
   const choices = (o: Option) =>
-    o.choices.length ? o.choices : o.type === 'bool' ? [{ value: true, label: t('common.yes') }, { value: false, label: t('common.no') }] : [];
+    o.choices.length ? o.choices : o.type === 'bool' ? [{ value: true }, { value: false }] : [];
   const complete = $derived(collections.every((c) => c.options.filter((o) => o.missing).every((o) => answers[c.name]?.[o.name])));
 
   function close() {
@@ -72,21 +72,31 @@
       {/if}
       {#each c.options.filter((o) => o.missing) as o (o.name)}
         {@const field = `question-${c.name}-${o.name}`}
+        {@const description = optionDescription(c.name, o)}
         <div class="question">
-          <label class="label" for={field}>{optionLabel(c.name, o)}</label>
-          {#if optionDescription(c.name, o)}<div class="desc"><Description text={optionDescription(c.name, o)} collection={c.name} /></div>{/if}
           {#if choices(o).length}
-            <select id={field} data-question={o.name} bind:value={answers[c.name][o.name]}>
-              <option value="" disabled>{t('common.choose')}</option>
+            <fieldset data-question={o.name}>
+              <legend class="label">{optionLabel(c.name, o)}</legend>
+              {#if description}<div class="desc"><Description text={description} collection={c.name} /></div>{/if}
               {#each choices(o) as choice}
-                <option value={JSON.stringify(choice.value)}>{choiceLabel(c.name, o, choice.value, choice.label) ?? String(choice.value)}</option>
+                {@const raw = JSON.stringify(choice.value)}
+                <label class="choice">
+                  <input type="radio" name={JSON.stringify([c.name, o.name])} value={raw}
+                    checked={answers[c.name]?.[o.name] === raw}
+                    onchange={() => answers[c.name][o.name] = raw} />
+                  <span>{optionValueLabel(c.name, o, choice.value)}</span>
+                </label>
               {/each}
-            </select>
-          {:else if o.type === 'string' && o.folder}
-            <FolderInput id={field} question={o.name} value={answers[c.name]?.[o.name] ?? ''}
-              onvalue={(path) => answers[c.name][o.name] = path} />
+            </fieldset>
           {:else}
-            <input id={field} data-question={o.name} type={o.type === 'int' ? 'number' : 'text'} bind:value={answers[c.name][o.name]} />
+            <label class="label" for={field}>{optionLabel(c.name, o)}</label>
+            {#if description}<div class="desc"><Description text={description} collection={c.name} /></div>{/if}
+            {#if o.type === 'string' && o.folder}
+              <FolderInput id={field} question={o.name} value={answers[c.name]?.[o.name] ?? ''}
+                onvalue={(path) => answers[c.name][o.name] = path} />
+            {:else}
+              <input id={field} data-question={o.name} type={o.type === 'int' ? 'number' : 'text'} bind:value={answers[c.name][o.name]} />
+            {/if}
           {/if}
         </div>
       {/each}
@@ -135,11 +145,40 @@
     color: var(--ink-soft);
     line-height: 1.5;
   }
-  .question, label {
+  .question {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.3rem;
+    margin-top: 1rem;
+    overflow-wrap: anywhere;
   }
-  .question { margin-top: 1rem; }
+  fieldset, legend {
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .choice {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    padding: 0.45rem 0.6rem;
+    margin-top: 0.3rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    line-height: 1.4;
+    cursor: pointer;
+  }
+  .choice:has(:checked) {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+  input[type="radio"] {
+    flex: none;
+    margin: 0;
+    accent-color: var(--accent);
+  }
   .label {
     font-weight: 600;
   }
@@ -147,8 +186,8 @@
     font-size: 0.85rem;
     color: var(--muted);
   }
-  select,
-  input {
+  input:not([type="radio"]) {
+    min-width: 0;
     padding: 0.5rem 0.7rem;
     border: 1px solid var(--line-strong);
     border-radius: 10px;
