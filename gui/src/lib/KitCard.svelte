@@ -50,18 +50,19 @@
     border-radius: var(--radius);
     background: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--shadow);
-    transition: transform 0.15s, box-shadow 0.15s;
+    transition: border-color 0.15s, box-shadow 0.15s;
   }
   /* Kits read as a set: a second sheet peeks out behind the card. */
   .kit {
-    box-shadow: 5px 5px 0 -1px var(--surface), 5px 5px 0 0 var(--line), var(--shadow);
+    --sheet: 5px 5px 0 -1px var(--surface), 5px 5px 0 0 var(--line);
+    box-shadow: var(--sheet), var(--shadow);
   }
   .card:hover {
-    transform: translateY(-2px);
+    border-color: var(--line-strong);
+    box-shadow: var(--sheet), var(--shadow-raised);
   }
   @media (prefers-reduced-motion: reduce) {
-    .card:hover { transform: none; }
+    .card { transition: none; }
   }
   .open {
     position: absolute;

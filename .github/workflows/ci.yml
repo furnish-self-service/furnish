@@ -743,7 +743,10 @@ jobs:
           cache: npm
           cache-dependency-path: gui/package-lock.json
       - uses: Swatinem/rust-cache@v2
-      - run: npm ci && npm test && npx svelte-check --threshold error
+      # TypeScript 7 requires a Svelte content mapper. Keep checking components
+      # with TypeScript 6 until the project config includes that mapper.
+      - run: |
+          npm ci && npm test && npx --yes --package=svelte-check@4.8.1 --package=typescript@6.0.3 svelte-check --threshold error
         working-directory: gui
       # Builds of main are alpha releases (see linux-packages); the bundled CLI reports it.
       - shell: bash

@@ -167,10 +167,10 @@ const scenes = {
 
   async main() {
     // First launch: the collection's required question.
-    await waitFor('question', () => find("//dialog[@open]//select[@data-question='role']"), 60000);
+    await waitFor('question', () => find("//dialog[@open]//fieldset[@data-question='role']"), 60000);
     await shot('questions');
     await crop('questions', '//dialog[@open]');
-    await click("//dialog[@open]//select[@data-question='role']/option[normalize-space()='Office work']");
+    await click("//dialog[@open]//fieldset[@data-question='role']/label[normalize-space()='Office work']");
     await click("//dialog[@open]//button[normalize-space()='Save answers']");
     await waitFor('recommendations', () => find("//div[contains(@class,'recommended')]//h3[normalize-space()='Thunderbird']"));
     await settled();

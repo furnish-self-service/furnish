@@ -402,12 +402,28 @@
           '';
           postInstall = "mkdir -p $out/lib/furnish && ln -s ${dsc-resources} $out/lib/furnish/dsc";
           # The tray icon loads libayatana-appindicator at runtime. GStreamer: as cargo-tauri.hook.
+          # WebKit aborts before drawing the first page if the host EGL driver needs
+          # a newer glibc. Keep libglvnd's normal vendor search order (including
+          # proprietary drivers), then fall back to Mesa built with our nixpkgs.
           preFixup = ''
             gappsWrapperArgs+=(
+              --set-default __EGL_VENDOR_LIBRARY_DIRS "/run/opengl-driver/share/glvnd/egl_vendor.d:/etc/glvnd/egl_vendor.d:/usr/share/glvnd/egl_vendor.d:${pkgs.mesa}/share/glvnd/egl_vendor.d"
               --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath [ pkgs.libayatana-appindicator ]}
               --prefix WEBKIT_GST_ALLOWED_URI_PROTOCOLS : "asset"
               --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "${pkgs.cargo-tauri.gst-plugin}/lib/gstreamer-1.0/"
             )
+          '';
+          # The Nix sandbox has no host drivers. Exercise the same EGL call as
+          # WebKit with the GUI wrapper settings, without needing a window server.
+          postFixup = ''
+            $CC -I${pkgs.libglvnd.dev}/include -L${pkgs.libglvnd}/lib -x c - -o "$TMPDIR/check-egl" -lEGL <<'EOF'
+            #include <EGL/egl.h>
+            int main(void) {
+                return eglGetDisplay(EGL_DEFAULT_DISPLAY) == EGL_NO_DISPLAY;
+            }
+            EOF
+            wrapGApp "$TMPDIR/check-egl"
+            "$TMPDIR/check-egl" || { echo "Furnish cannot create a default EGL display" >&2; exit 1; }
           '';
           meta = furnish.meta // { mainProgram = "furnish-gui"; };
         });
