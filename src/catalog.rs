@@ -367,7 +367,7 @@ pub fn checked_add_url<'a>(url: &'a str, name: &str) -> Result<Cow<'a, str>> {
 /// needed (`show` gets the sign-in URL), then add each of its collections. Returns the new ones.
 pub fn add_endpoint(origin: &str, show: impl Fn(&str)) -> Result<Vec<Collection>> {
     let description = crate::endpoint::discover(origin)?;
-    if crate::endpoint::token(origin, &description).is_err() {
+    if crate::endpoint::needs_login(origin, &description)? {
         crate::endpoint::login(origin, &description, show)?;
     }
     let presets = crate::policy::load().collections.preset;

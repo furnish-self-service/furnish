@@ -363,7 +363,7 @@ export const addCollection = (url: string, name: string | null, username?: strin
 export interface Endpoint {
   origin: string;
   name: string;
-  signedIn: boolean;
+  signedIn: boolean | null; // null when the sign-in could not be checked
 }
 export const endpoints = () => invoke<Endpoint[]>('endpoints');
 /** Sign in again in the browser; returns problems setting up its collections. */

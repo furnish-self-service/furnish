@@ -4,7 +4,7 @@
   import { store, signIn } from './state.svelte';
   import { t, parts, tparts } from './i18n.svelte';
 
-  const signedOut = $derived(store.endpoints.filter((e) => !e.signedIn));
+  const signedOut = $derived(store.endpoints.filter((e) => e.signedIn === false));
   let busy = $state<string | null>(null);
   // Where the user signs in, so a lookalike address using another organization's sign-in stands out.
   const host = (url: string) => {

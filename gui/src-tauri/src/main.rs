@@ -743,7 +743,7 @@ fn valid_origin(origin: &str) -> anyhow::Result<String> {
 struct EndpointInfo {
     origin: String,
     name: String,
-    signed_in: bool,
+    signed_in: Option<bool>,
 }
 
 #[tauri::command]
@@ -751,7 +751,7 @@ async fn endpoints() -> CmdResult<Vec<EndpointInfo>> {
     blocking(|| {
         Ok(furnish::endpoint::known()
             .into_iter()
-            .map(|(origin, d)| EndpointInfo { signed_in: furnish::endpoint::token(&origin, &d).is_ok(), name: d.name, origin })
+            .map(|(origin, d)| EndpointInfo { signed_in: furnish::endpoint::needs_login(&origin, &d).ok().map(|needed| !needed), name: d.name, origin })
             .collect())
     })
     .await
