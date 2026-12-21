@@ -582,6 +582,8 @@ export const de: Record<keyof typeof en, string | { one: string; other: string }
   'nixos.installInto.system': 'NixOS-Konfiguration',
   'nixos.installInto.home': 'Home Manager',
   'nixos.installs': 'Andere Apps installiert furnish mit <code>nix profile</code> in Ihr Benutzerprofil oder über den furnish-Dienst in ein gemeinsames Profil für alle.',
+  'changelog.sessionRefresh': "Bei vorübergehenden Verbindungsproblemen wirst du nicht mehr zur erneuten Anmeldung aufgefordert.",
+  'changelog.collectionAnswers': "Beim Hinzufügen einer Sammlung werden lange Antworten auf mehrere Zeilen umgebrochen.",
   'changelog.dockIcon': "Unter macOS ist das Dock-Symbol jetzt so groß wie die Symbole anderer Apps.",
   'changelog.managedNix': "Administratoren können optionale Nix-Pakete in Profilen installieren lassen und eine freigegebene Paketquelle festlegen.",
   'changelog.withdrawal': "Wenn Ihre Organisation eine App zurückzieht, zeigt Furnish den Grund an und prüft, ob sich die App sicher entfernen lässt.",
