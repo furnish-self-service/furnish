@@ -582,6 +582,7 @@ export const de: Record<keyof typeof en, string | { one: string; other: string }
   'nixos.installInto.system': 'NixOS-Konfiguration',
   'nixos.installInto.home': 'Home Manager',
   'nixos.installs': 'Andere Apps installiert furnish mit <code>nix profile</code> in Ihr Benutzerprofil oder über den furnish-Dienst in ein gemeinsames Profil für alle.',
+  'changelog.externalDetails': "Bei Apps, die außerhalb von Furnish installiert wurden, stehen die Installationsdetails jetzt unter der App-Beschreibung. Dort ist mehr Platz für lange Pfade.",
   'changelog.sessionRefresh': "Bei vorübergehenden Verbindungsproblemen wirst du nicht mehr zur erneuten Anmeldung aufgefordert.",
   'changelog.collectionAnswers': "Beim Hinzufügen einer Sammlung werden lange Antworten auf mehrere Zeilen umgebrochen.",
   'changelog.dockIcon': "Unter macOS ist das Dock-Symbol jetzt so groß wie die Symbole anderer Apps.",

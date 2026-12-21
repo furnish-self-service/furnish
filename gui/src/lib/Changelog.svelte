@@ -3,6 +3,7 @@
 
   // Newest first. Use the first released build containing each change.
   const releases = [
+    { version: '0.4.3', notes: ['changelog.externalDetails'] },
     { version: '0.4.2', notes: ['changelog.sessionRefresh', 'changelog.collectionAnswers'] },
     { version: '0.4.1', notes: ['changelog.dockIcon'] },
     { version: '0.4.0', notes: ['changelog.managedNix', 'changelog.withdrawal', 'changelog.deviceId'] },
