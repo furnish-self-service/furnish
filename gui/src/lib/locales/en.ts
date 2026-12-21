@@ -581,6 +581,7 @@ export const en = {
   'nixos.installInto.system': 'NixOS configuration',
   'nixos.installInto.home': 'Home Manager',
   'nixos.installs': 'furnish installs other apps with <code>nix profile</code> into your user profile, or through the furnish service into a shared profile for everyone.',
+  'changelog.externalDetails': "For apps installed outside Furnish, installation details now appear below the app description, with more room for long paths.",
   'changelog.sessionRefresh': "Temporary connection problems no longer prompt you to sign in again.",
   'changelog.collectionAnswers': "When you add a collection, long answers wrap onto multiple lines.",
   'changelog.dockIcon': "On macOS, the Dock icon is now the same size as other apps' icons.",

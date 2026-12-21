@@ -28,31 +28,39 @@
 <style>
   .external {
     display: grid;
-    gap: 0.4rem;
-    justify-items: end;
-    max-width: 18rem;
-    font-size: 0.85rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+    padding: 1rem 1.15rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    font-size: 0.92rem;
+    line-height: 1.5;
     color: var(--ink-soft);
-    text-align: right;
   }
   p {
     margin: 0;
   }
   .snippet {
     display: flex;
-    gap: 0.4rem;
+    flex-wrap: wrap;
+    gap: 0.65rem;
     align-items: center;
   }
   code {
     white-space: pre-wrap;
-    padding: 0.2rem 0.45rem;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    padding: 0.4rem 0.65rem;
     border-radius: 6px;
     background: var(--hover);
-    font: 0.8rem var(--font-mono);
+    font: 0.85rem/1.5 var(--font-mono);
     color: var(--ink);
   }
   button {
-    padding: 0.2rem 0.6rem;
-    font-size: 0.8rem;
+    flex: none;
+    padding: 0.4rem 0.75rem;
+    font-size: 0.85rem;
   }
 </style>
