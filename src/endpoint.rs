@@ -342,7 +342,7 @@ pub fn offered(origin: &str) -> Vec<String> {
 
 /// Remember that furnish added these collections of an endpoint, or found them there already.
 pub fn mark_offered(origin: &str, names: &[String]) -> Result<()> {
-    let _lock = description_lock(origin)?;
+    let _lock = endpoint_lock(origin)?;
     let Some(mut cached) = read_cached(origin) else { return Ok(()) };
     let offered = cached.offered.get_or_insert_with(Vec::new);
     for name in names {
@@ -391,20 +391,24 @@ fn offered_before(old: Option<&Cached>) -> Vec<String> {
     })
 }
 
-fn description_lock(origin: &str) -> Result<fs::File> {
+fn endpoint_lock(origin: &str) -> Result<fs::File> {
     private_dir(&dir())?;
     let lock = crate::auth::open_private(&file(origin, "lock"), false)?;
-    lock.lock().context("locking endpoint description")?;
+    lock.lock().context("locking endpoint")?;
     Ok(lock)
 }
 
 fn remember(origin: &str, description: &Description) -> Result<()> {
-    let _lock = description_lock(origin)?;
+    let _lock = endpoint_lock(origin)?;
+    remember_locked(origin, description)
+}
+
+fn remember_locked(origin: &str, description: &Description) -> Result<()> {
     let path = file(origin, "json");
     let old = read_cached(origin);
     // Another identity provider or client: the sign-in from the old one goes (see `Tokens`).
     if old.as_ref().is_some_and(|c| c.description.issuer != description.issuer || c.description.client_id != description.client_id) {
-        logout(origin);
+        forget_tokens(origin);
     }
     let offered = Some(offered_before(old.as_ref()));
     let added = old.map_or_else(now, |c| c.added);
@@ -544,13 +548,21 @@ const KEYRING_SERVICE: &str = "io.github.furnish-self-service.furnish";
 
 /// The credential store: the OS's (Keychain, Credential Manager, Secret Service), or, where there
 /// is none (servers, containers; or FURNISH_TOKEN_STORE=file), a file only the user can read.
-fn load_tokens(origin: &str) -> Option<Tokens> {
+fn load_tokens(origin: &str) -> Result<Option<Tokens>> {
     let text = if use_keyring() {
-        keyring::Entry::new(KEYRING_SERVICE, origin).ok()?.get_password().ok()?
+        match keyring::Entry::new(KEYRING_SERVICE, origin)?.get_password() {
+            Ok(text) => text,
+            Err(keyring::Error::NoEntry) => return Ok(None),
+            Err(err) => return Err(err).context("reading the sign-in from the credential store"),
+        }
     } else {
-        fs::read_to_string(file(origin, "token")).ok()?
+        match fs::read_to_string(file(origin, "token")) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err).context("reading the saved sign-in"),
+        }
     };
-    serde_json::from_str(&text).ok()
+    Ok(serde_json::from_str(&text).ok())
 }
 
 fn save_tokens(origin: &str, tokens: &Tokens) -> Result<()> {
@@ -572,7 +584,14 @@ fn use_keyring() -> bool {
 }
 
 /// Sign out: forget the tokens.
-pub fn logout(origin: &str) {
+pub fn logout(origin: &str) -> Result<()> {
+    let _lock = endpoint_lock(origin)?;
+    forget_tokens(origin);
+    Ok(())
+}
+
+// The caller holds the endpoint lock.
+fn forget_tokens(origin: &str) {
     if use_keyring()
         && let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, origin)
     {
@@ -591,12 +610,25 @@ fn jwt_exp(jwt: &str) -> Option<u64> {
     serde_json::from_slice::<Value>(&payload).ok()?["exp"].as_u64()
 }
 
+/// Only prompt for credentials when signing in can help. A temporary failure is
+/// inconclusive and the caller can retry on the next check.
+pub fn needs_login(origin: &str, description: &Description) -> Result<bool> {
+    match token(origin, description) {
+        Ok(_) => Ok(false),
+        Err(err) if err.is::<LoginRequired>() => Ok(true),
+        Err(err) => Err(err),
+    }
+}
+
 /// A valid token for the endpoint, renewed if it expires within a minute.
 pub fn token(origin: &str, description: &Description) -> Result<String> {
     crate::policy::load_native().check_endpoint(origin, &description.collections, crate::catalog::check_git_url)?;
     let required = || LoginRequired { origin: origin.into(), name: description.name.clone() };
     // A sign-in at another provider or client than the endpoint names now doesn't count.
-    let tokens = load_tokens(origin)
+    // A provider can rotate a refresh token on first use. Hold the lock from the read
+    // through the response so another process cannot reuse it and erase the new sign-in.
+    let _lock = endpoint_lock(origin)?;
+    let tokens = load_tokens(origin)?
         .filter(|t| t.issuer == description.issuer && t.client_id == description.client_id)
         .ok_or_else(required)?;
     let pick = |t: &Tokens| if description.token == "access_token" { t.access_token.clone() } else { t.id_token.clone() };
@@ -611,6 +643,7 @@ pub fn token(origin: &str, description: &Description) -> Result<String> {
         .post(&tokens.token_endpoint)
         .config()
         .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(30)))
         .build()
         .send_form([("grant_type", "refresh_token"), ("refresh_token", refresh.as_str()), ("client_id", description.client_id.as_str())])
         .with_context(|| format!("renewing the sign-in to {}", description.name))?;
@@ -623,7 +656,7 @@ pub fn token(origin: &str, description: &Description) -> Result<String> {
         }
         // The provider no longer accepts the refresh token (expired, revoked): sign in again.
         Refreshed::Rejected => {
-            logout(origin);
+            forget_tokens(origin);
             Err(required().into())
         }
         // Anything else (provider down, a proxy in between): keep the sign-in for the next try.
@@ -860,8 +893,10 @@ pub fn login(origin: &str, description: &Description, show: impl Fn(&str)) -> Re
     match response {
         Ok(r) => {
             let _ = stream.write_all(page("200 OK", "You're signed in to furnish. You can close this window.").as_bytes());
+            let _lock = endpoint_lock(origin)?;
+            remember_locked(origin, description)?;
             store(origin, description, &config.token_endpoint, r, None)?;
-            remember(origin, description)
+            Ok(())
         }
         Err(e) => {
             let _ = stream.write_all(failed.as_bytes());

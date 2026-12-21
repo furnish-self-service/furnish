@@ -569,3 +569,86 @@ fn newest_tag_on_authenticated_dumb_http_uses_the_published_release() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(fs::read_to_string(env.data.join("collections/tools/channel")).unwrap(), "release");
 }
+
+#[test]
+fn concurrent_refresh_and_sign_in_prompts() {
+    use furnish::endpoint::{needs_login, token};
+    use std::{io::Read, thread, time::Duration};
+
+    // Isolate policy and credential storage from other tests and the user's keyring.
+    if std::env::var_os("FURNISH_REFRESH_TEST_CHILD").is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let policy = root.path().join("policy.json");
+        fs::write(&policy, "{}").unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "concurrent_refresh_and_sign_in_prompts"])
+            .env("FURNISH_REFRESH_TEST_CHILD", "1")
+            .env("FURNISH_DATA_DIR", root.path())
+            .env("FURNISH_POLICY_FILE", policy)
+            .env("FURNISH_TOKEN_STORE", "file")
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let description = serde_json::from_value(json!({
+        "name":"Test", "issuer":origin, "clientId":"test", "collections":[]
+    })).unwrap();
+    let endpoints = furnish::catalog::data_dir().join("endpoints");
+    fs::create_dir_all(&endpoints).unwrap();
+    let path = endpoints.join(format!("{}.token", origin.replace("://", "_").replace(':', "_")));
+    let expired = json!({"issuer":origin, "client_id":"test", "token_endpoint":format!("{origin}/token"),
+                         "id_token":"expired", "refresh_token":"first", "expires_at":0});
+    fs::write(&path, expired.to_string()).unwrap();
+
+    let provider = thread::spawn(move || {
+        for (expected, status, response) in [
+            ("first", "503 Unavailable", json!({})),
+            ("first", "200 OK", json!({"id_token":"new", "refresh_token":"second", "expires_in":300})),
+            ("second", "200 OK", json!({"id_token":"next", "expires_in":300})),
+            ("second", "400 Bad Request", json!({"error":"invalid_grant"})),
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut length = 0;
+            for line in reader.by_ref().lines() {
+                let line = line.unwrap().to_ascii_lowercase();
+                if line.is_empty() { break; }
+                if let Some(size) = line.strip_prefix("content-length:") {
+                    length = size.trim().parse().unwrap();
+                }
+            }
+            let mut form = vec![0; length];
+            reader.read_exact(&mut form).unwrap();
+            assert_eq!(String::from_utf8(form).unwrap(), format!("grant_type=refresh_token&refresh_token={expected}&client_id=test"));
+            // Give concurrent callers time to try the same refresh token.
+            if expected == "first" && status == "200 OK" {
+                thread::sleep(Duration::from_millis(150));
+            }
+            let body = response.to_string();
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+
+    assert!(needs_login(&origin, &description).unwrap_err().to_string().contains("503"));
+    assert_eq!(read(&path), expired);
+    thread::scope(|s| {
+        let renew = || assert_eq!(token(&origin, &description).unwrap(), "new");
+        s.spawn(renew);
+        renew();
+    });
+    let expire = || {
+        let mut saved = read(&path);
+        assert_eq!(saved["refresh_token"], "second");
+        saved["expires_at"] = json!(0);
+        fs::write(&path, saved.to_string()).unwrap();
+    };
+    expire();
+    assert_eq!(token(&origin, &description).unwrap(), "next");
+    expire();
+    assert!(needs_login(&origin, &description).unwrap());
+    assert!(!path.exists());
+    provider.join().unwrap();
+}

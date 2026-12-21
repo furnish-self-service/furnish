@@ -599,7 +599,7 @@ fn run(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Logout { endpoint } => {
-            furnish::endpoint::logout(&endpoint_origin(&endpoint)?);
+            furnish::endpoint::logout(&endpoint_origin(&endpoint)?)?;
             println!("✓ Signed out");
             Ok(())
         }
