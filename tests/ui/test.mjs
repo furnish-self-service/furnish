@@ -396,7 +396,8 @@ const steps = [
   ['a program installed outside furnish shows as installed there, without Uninstall', async () => {
     await waitFor('elsewhere marked', () => find(`${card('elsewhere')}//*[normalize-space()='Installed outside furnish']`));
     await click(`${card('elsewhere')}//button[@aria-label='Open elsewhere']`);
-    await waitFor('where its program is', async () => (await text('//section')).includes('/bin/elsewhere-tool'));
+    await waitFor('program path below the header', () => find("//section/header/following-sibling::*//code[contains(., '/bin/elsewhere-tool')]"));
+    await snap('external-installation');
     await waitFor('its version can\'t be checked', async () => (await text('//section')).includes("Acme Apps can't check this app's version against the versions fixture requires: it was installed outside Acme Apps, at "));
     if ((await findAll(button('Uninstall'))).length) throw new Error('offers Uninstall');
     await click(button('Discover'));

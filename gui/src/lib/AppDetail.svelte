@@ -51,6 +51,7 @@
   const checkError = $derived(store.statusErrors[app.key]);
   const checkedAt = $derived(check?.checkedAt);
   const installed = $derived(status === 'installed' || status === 'needsUpdate');
+  const idleInstalled = $derived(status === 'installed' && !store.busy[app.key] && !store.queue.some((q) => q.key === app.key));
   const required = $derived(check?.required);
   // A security update the collection requires: installs right away, automatic updates or not.
   const securityUpdate = $derived(requiredUpdate(app.key));
@@ -117,14 +118,11 @@
           <button class="danger" disabled={!removalReady} onclick={() => { confirming = false; return uninstall(app); }}>{t('common.uninstall')}</button>
           <button class="secondary" onclick={() => (confirming = false)}>{t('common.cancel')}</button>
         </div>
-      {:else if status === 'installed' && !store.busy[app.key] && !store.queue.some((q) => q.key === app.key)}
-        {#if check?.external}
-          <!-- Installed outside furnish: removing it is done there. -->
-          <External external={check?.external} />
-        {:else if check?.removable === false}
+      {:else if idleInstalled}
+        {#if !check?.external && check?.removable === false}
           <!-- A resource can't remove what it set up, and the collection gives no removal steps. -->
           <p class="unremovable">{t('app.cantUninstall', { collection: app.collection })}</p>
-        {:else if checkError === undefined}
+        {:else if !check?.external && checkError === undefined}
           <button class="secondary large" onclick={() => (confirming = true)}>{t('common.uninstall')}</button>
         {/if}
       {:else if checkError === undefined || isPending(app.key)}
@@ -166,6 +164,10 @@
     <p class="meta close-apps">{t('queue.closeApps', {names: check?.runningApps.join(', ')})}</p>
   {/if}
   <div class="description"><Description text={appDescription(app) || t('common.noDescription')} collection={app.collection} /></div>
+
+  {#if idleInstalled && check?.external}
+    <External external={check.external} />
+  {/if}
 
   {#if app.held?.chosen}
     <div class="differ" role="status">
@@ -344,6 +346,7 @@
     gap: 0.5rem;
     justify-items: end;
   }
+  .cta:empty { display: none; }
   .confirm {
     margin: 0;
     font-weight: 600;

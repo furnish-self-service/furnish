@@ -201,7 +201,7 @@ export const de: Record<keyof typeof en, string | { one: string; other: string }
   'app.status.other': 'Außerhalb von furnish installiert',
   'app.declaredNixos': 'Ihre NixOS-Konfiguration installiert diese App, daher entfernt oder aktualisiert furnish sie nicht. Um sie zu deinstallieren, entfernen Sie ihr Paket dort.',
   'app.declaredHomeManager': 'Ihre Home-Manager-Konfiguration installiert diese App, daher entfernt oder aktualisiert furnish sie nicht. Um sie zu deinstallieren, entfernen Sie ihr Paket dort.',
-  'app.installedOutside': 'Diese App wurde außerhalb von furnish installiert, daher entfernt oder aktualisiert furnish sie nicht. Um sie zu deinstallieren, nutzen Sie das, womit sie installiert wurde.',
+  'app.installedOutside': 'Verwenden Sie für Updates und die Deinstallation dasselbe Programm wie bei der Installation.',
   'app.autoCollectionChanges': 'Änderungen an der Sammlung automatisch anwenden',
   'app.autoCollectionChangesLocked': 'Änderungen an der Sammlung automatisch anwenden (von deiner Organisation festgelegt)',
   'app.autoUpdate': 'Automatisch aktualisieren',
