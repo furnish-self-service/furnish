@@ -584,6 +584,7 @@ export const pt: Record<keyof typeof en, Entry> = {
   'nixos.installInto.system': 'Configuração do NixOS',
   'nixos.installInto.home': 'Home Manager',
   'nixos.installs': 'O furnish instala as outras apps com <code>nix profile</code> no seu perfil de utilizador, ou através do serviço furnish num perfil partilhado para todos.',
+  'changelog.updateFailures': "Se uma coleção não puder ser atualizada durante um dia, o Furnish mostra agora uma notificação e marca o seu ícone na área de notificação ou na barra de menus até que uma atualização seja concluída.",
   'changelog.externalDetails': "Para apps instaladas fora do Furnish, os detalhes da instalação aparecem agora abaixo da descrição da app, com mais espaço para caminhos longos.",
   'changelog.sessionRefresh': "Problemas temporários de conexão não fazem mais o Furnish pedir que você entre novamente.",
   'changelog.collectionAnswers': "Ao adicionar uma coleção, as respostas longas aparecem em várias linhas.",
