@@ -584,6 +584,7 @@ export const nl: Record<keyof typeof en, Entry> = {
   'nixos.installInto.system': 'NixOS-configuratie',
   'nixos.installInto.home': 'Home Manager',
   'nixos.installs': 'Andere apps installeert furnish met <code>nix profile</code> in uw gebruikersprofiel, of via de furnish-service in een gedeeld profiel voor iedereen.',
+  'changelog.updateFailures': "Als een collectie een dag lang niet kan worden bijgewerkt, toont Furnish nu een melding en markeert het zijn pictogram in het systeemvak of de menubalk totdat een update lukt.",
   'changelog.externalDetails': "Bij apps die buiten Furnish zijn geïnstalleerd, staan de installatiegegevens nu onder de appbeschrijving. Daar is meer ruimte voor lange paden.",
   'changelog.sessionRefresh': "Bij tijdelijke verbindingsproblemen vraagt Furnish je niet meer om opnieuw in te loggen.",
   'changelog.collectionAnswers': "Als je een collectie toevoegt, worden lange antwoorden over meerdere regels verdeeld.",
