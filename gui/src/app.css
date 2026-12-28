@@ -18,6 +18,8 @@
   --highlight-soft: #fdf0cc;
   --highlight-ink: #7a5300;
   --on-highlight: #3a2a00;
+  /* Not the accent: an organization's brand may be red. */
+  --ok: #1f8a5b;
   --danger: #b4322c;
   --danger-soft: #fbe7e5;
   --radius: 14px;
@@ -51,6 +53,7 @@
     --on-accent: #062321;
     --highlight-soft: #3a2f12;
     --highlight-ink: #f6c453;
+    --ok: #6fd0a0;
     --danger: #f0857d;
     --danger-soft: #3b1715;
     --shadow: none;
@@ -207,6 +210,56 @@ button:disabled {
   .preference-list :is(.row, .status) { grid-template-columns: minmax(0, 1fr); }
   .preference-list label.row:has(input[type='checkbox']) { grid-template-columns: minmax(0, 1fr) auto; }
 }
+
+/* The lists of an app's or kit's page: one row each, in one outlined card. */
+.card-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.card-list > :not(:first-child) { border-top: 1px solid var(--line); }
+/* Rows that open: the whole row toggles, what is shown closed goes at its end (`.hint`). */
+.detail .card-list > details { margin: 0; padding: 0 1.25rem; }
+.detail .card-list > details[open] { padding-bottom: 1.1rem; }
+.detail .card-list > details > summary {
+  display: flex;
+  align-items: center;
+  gap: .85rem;
+  min-height: 3.35rem;
+  margin: 0 -1.25rem;
+  padding: .5rem 1.25rem;
+  border-radius: var(--radius);
+  color: var(--ink);
+  font: 600 .9375rem var(--font-body);
+  cursor: pointer;
+  list-style: none;
+}
+.detail .card-list > details > summary::-webkit-details-marker { display: none; }
+.detail .card-list > details > summary:hover { background: var(--hover); }
+.detail .card-list > details > summary::after {
+  content: '';
+  flex: none;
+  width: .45rem;
+  height: .45rem;
+  margin-inline: .1rem .2rem;
+  border: solid var(--muted);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.detail .card-list > details > summary:not(:has(> .hint))::after { margin-inline-start: auto; }
+.detail .card-list > details[open] > summary::after { transform: rotate(135deg); }
+.detail .card-list > details > summary > .hint {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font: 400 var(--help-size) var(--font-body);
+}
+/* The page around them. */
+.detail { max-width: 52rem; }
+.detail > h2 { margin: 1.75rem 0 .6rem; font: 650 1.05rem var(--font-display); }
+.detail > .lead { margin: -.3rem 0 .7rem; color: var(--muted); font-size: var(--help-size); }
+.detail > .preference-list { border-color: var(--line); background: none; box-shadow: none; }
 
 .plan-steps {
   margin: 0;

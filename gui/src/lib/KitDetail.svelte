@@ -1,10 +1,7 @@
 <script lang="ts">
-  import Description from './Description.svelte';
-  import ActionLinks from './ActionLinks.svelte';
-  import CollectionAvatar from './CollectionAvatar.svelte';
   // A kit: choose which of its apps to install (required ones can't be deselected), or which
   // installed ones to uninstall (preselected: those no other installed kit needs).
-  import type { KitInfo } from './api';
+  import type { AppInfo, KitInfo } from './api';
   import {
     appStatus,
     store,
@@ -21,20 +18,24 @@
     kitName,
     kitStatus,
     kitDescription,
-    categoryName,
     externalStatus, packageUpdateLabel,
     requiredUpdate,
   } from './state.svelte';
-  let removalReady = $state(false);
+  import AppRow from './AppRow.svelte';
+  import Description from './Description.svelte';
+  import DetailHeader from './DetailHeader.svelte';
   import RemovalImpact from './RemovalImpact.svelte';
-  import AppIcon from './AppIcon.svelte';
+  import ShareDialog from './ShareDialog.svelte';
+  import StatusCard from './StatusCard.svelte';
   import { t } from './i18n.svelte';
 
   let { kit, onback, onopen }: { kit: KitInfo; onback: () => void; onopen: (key: string) => void } = $props();
 
   // Install choices for optional items the user changed; everything else follows the kit's defaults.
   let picked = $state<Record<string, boolean>>({});
+  let share: ShareDialog;
   let removing = $state(false);
+  let removalReady = $state(false);
   let removePicked = $state<Record<string, boolean>>({});
 
   const status = $derived(kitStatus(kit));
@@ -55,7 +56,7 @@
     installedItems.filter((i) => store.checks[i.key]?.removable !== false && (removePicked[i.key] ?? defaults.includes(i.key))).map((i) => i.key),
   );
 
-  function badge(item: KitInfo['items'][number]) {
+  function itemState(item: KitInfo['items'][number]) {
     const key = item.key;
     if (store.busy[key]) return store.busy[key] === 'uninstall' ? t('common.uninstalling') : t('common.installing');
     if (store.queue.some((q) => q.key === key)) return t('common.queued');
@@ -63,8 +64,7 @@
     if (requiredUpdate(key)) return t('common.securityUpdate');
     if (appStatus(key) === 'needsUpdate') return t('common.updateAvailable');
     if (isInstalled(key)) return packageUpdateLabel(key) ?? t('common.installed');
-    if (item.required) return t('common.required');
-    return '';
+    return item.required ? t('common.required') : t('common.optional');
   }
 
   function install() {
@@ -80,237 +80,97 @@
   }
 </script>
 
-<section class="detail">
-  <div class="toolbar">
-    <button class="back" onclick={onback}>{t('common.back')}</button>
-    <ActionLinks kind="kit" collection={kit.collection} id={kit.id} name={kitName(kit)} />
-  </div>
+{#snippet about(app: AppInfo)}<Description text={appDescription(app)} collection={app.collection} compact />{/snippet}
 
-  <header>
-    <AppIcon app={kit} name={kitName(kit)} size={96} />
-    <div class="heading">
-      <p class="eyebrow">{t('kit.eyebrow', { apps: t('common.apps', { n: kit.items.length }) })}</p>
-      <h1>{kitName(kit)}</h1>
-      <p class="meta">{kit.categories.map((c) => categoryName(c, kit.collection)).join(' · ')}{kit.categories.length ? t('common.metaSeparator') : ''}{t('common.from')} <CollectionAvatar name={kit.collection} size={20} /> {kit.collection}</p>
-    </div>
-  </header>
-  {#if kitDescription(kit)}<div class="description"><Description text={kitDescription(kit)} collection={kit.collection} /></div>{/if}
+<section class="detail">
+  <DetailHeader item={kit} name={kitName(kit)} kind={t('kit.eyebrow', { apps: t('common.apps', { n: kit.items.length }) })} description={kitDescription(kit)} {onback}>
+    {#snippet menu()}
+      <button aria-haspopup="dialog" onclick={() => share.open()}>{t('share.open')}</button>
+      {#if installedItems.length && !removing}
+        <button class="remove" onclick={() => (removing = true)}>{t('kit.uninstallApps')}</button>
+      {/if}
+    {/snippet}
+  </DetailHeader>
+  <ShareDialog bind:this={share} kind="kit" collection={kit.collection} id={kit.id} name={kitName(kit)} />
+
+  <StatusCard
+    tone={status.applicable && status.installed === status.applicable ? 'ok' : 'idle'}
+    title={t('kit.partlyInstalled', { n: status.installed, total: status.applicable })}
+    note={status.unavailable ? t('kit.otherSystems', { n: status.unavailable }) : undefined}
+  >
+    {#snippet actions()}
+      {#if removing}
+        <button class="secondary" onclick={() => ((removing = false), (removePicked = {}))}>{t('common.cancel')}</button>
+        <button class="danger" disabled={!toRemove.length || !removalReady} onclick={uninstall}>
+          {toRemove.length ? t('kit.uninstall', { n: toRemove.length }) : t('kit.nothingSelected')}
+        </button>
+      {:else}
+        <button class="primary" disabled={!toInstall.length || !!conflict} onclick={install}>
+          {toInstall.length ? t('kit.install', { n: toInstall.length }) : t('kit.nothingToInstall')}
+        </button>
+      {/if}
+    {/snippet}
+    {#snippet rows()}
+      {#if removing}
+        <div class="impact-row"><RemovalImpact bind:ready={removalReady} keys={toRemove} removingKit={kit.key} /></div>
+      {:else if conflict}
+        {@const app = appByKey(conflict.key)}
+        <p role="status">{t('queue.uninstalling', { detail: app ? appName(app) : conflict.key })}</p>
+      {/if}
+    {/snippet}
+  </StatusCard>
 
   {#if !removing}
     <h2>{t('kit.chooseInstall')}</h2>
-    <p class="meta">{t('kit.partlyInstalled', { n: status.installed, total: status.applicable })}
-      {#if status.unavailable} · {t('kit.otherSystems', { n: status.unavailable })}{/if}
-    </p>
-    <ul class="items">
+    <p class="lead">{t('kit.hint')}</p>
+    <ul class="items card-list">
       {#each kit.items as item (item.key)}
         {@const app = appByKey(item.key)}
         {#if app}
-          <li class:muted={unavailable(item.key)}>
-            <label>
-              <input
-                type="checkbox"
-                checked={checked(item)}
-                disabled={locked(item)}
-                onchange={(e) => (picked[item.key] = e.currentTarget.checked)}
-              />
-              <AppIcon {app} size={36} />
-              <span class="text">
-                <span><span class="name">{appName(app)}</span>{#if !item.required} <small>· {t('common.optional')}</small>{/if}</span>
-                <span class="desc"><Description text={appDescription(app)} collection={app.collection} compact /></span>
-              </span>
-            </label>
-            {#if badge(item)}<span class="badge" class:required={badge(item) === t('common.required')}>{badge(item)}</span>{/if}
-            <button class="link" onclick={() => onopen(item.key)} aria-label={t('kit.detailsOf', { app: appName(app) })}>{t('kit.details')}</button>
-          </li>
+          <AppRow {app} name={appName(app)} state={itemState(item)} checked={checked(item)} locked={locked(item)}
+            muted={unavailable(item.key)} onchange={(on) => (picked[item.key] = on)}>
+            {#snippet description()}{@render about(app)}{/snippet}
+            {#snippet action()}
+              <button class="link" onclick={() => onopen(item.key)} aria-label={t('kit.detailsOf', { app: appName(app) })}>{t('common.details')}</button>
+            {/snippet}
+          </AppRow>
         {/if}
       {/each}
     </ul>
-    <div class="actions">
-      <button class="primary big" disabled={!toInstall.length || !!conflict} onclick={install}>
-        {toInstall.length ? t('kit.install', { n: toInstall.length }) : t('kit.nothingToInstall')}
-      </button>
-      {#if installedItems.length}
-        <button class="secondary big" onclick={() => (removing = true)}>{t('kit.uninstallApps')}</button>
-      {/if}
-    </div>
-    {#if conflict}
-      {@const app = appByKey(conflict.key)}
-      <p class="hint" role="status">{t('queue.uninstalling', { detail: app ? appName(app) : conflict.key })}</p>
-    {:else}
-      <p class="hint">{t('kit.hint')}</p>
-    {/if}
   {:else}
     <h2>{t('kit.chooseUninstall')}</h2>
-    <ul class="items">
+    <ul class="items card-list">
       {#each installedItems as item (item.key)}
         {@const check = store.checks[item.key]}
         {@const app = appByKey(item.key)}
         {@const others = otherKitsWith(item.key, kit)}
         {#if app}
-          <li>
-            <label>
-              <input
-                type="checkbox"
-                checked={toRemove.includes(item.key)}
-                disabled={isPending(item.key) || check?.removable === false}
-                onchange={(e) => (removePicked[item.key] = e.currentTarget.checked)}
-              />
-              <AppIcon {app} size={36} />
-              <span class="text">
-                <span class="name">{appName(app)}</span>
-                {#if packageUpdateLabel(item.key)}<span class="desc">{packageUpdateLabel(item.key)}</span>{/if}
-                {#if check?.external}
-                  <span class="desc">{externalStatus(check?.external)}</span>
-                {:else if check?.removable === false}
-                  <span class="desc">{t('kit.cantUninstall')}</span>
-                {:else if others.length}
-                  <span class="desc">{t('kit.alsoIn', { kits: others.map(kitName).join(', ') })}</span>
-                {:else}
-                  <span class="desc"><Description text={appDescription(app)} collection={app.collection} compact /></span>
-                {/if}
-              </span>
-            </label>
-          </li>
+          <AppRow {app} name={appName(app)} state={packageUpdateLabel(item.key)} checked={toRemove.includes(item.key)}
+            locked={isPending(item.key) || check?.removable === false} onchange={(on) => (removePicked[item.key] = on)}>
+            {#snippet description()}
+              {#if check?.external}{externalStatus(check.external)}
+              {:else if check?.removable === false}{t('kit.cantUninstall')}
+              {:else if others.length}{t('kit.alsoIn', { kits: others.map(kitName).join(', ') })}
+              {:else}{@render about(app)}{/if}
+            {/snippet}
+          </AppRow>
         {/if}
       {/each}
     </ul>
-    <RemovalImpact bind:ready={removalReady} keys={toRemove} removingKit={kit.key} />
-    <div class="actions">
-      <button class="danger big" disabled={!toRemove.length || !removalReady} onclick={uninstall}>
-        {toRemove.length ? t('kit.uninstall', { n: toRemove.length }) : t('kit.nothingSelected')}
-      </button>
-      <button class="secondary big" onclick={() => ((removing = false), (removePicked = {}))}>{t('common.cancel')}</button>
-    </div>
   {/if}
 </section>
 
 <style>
-  .text small { font-weight: 400; color: var(--muted); }
-  .detail {
-    max-width: 52rem;
-  }
-  .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; }
-  .back {
-    padding: 0.3rem 0;
-    border: 0;
-    background: none;
-    color: var(--accent-ink);
-    font: 600 0.9rem var(--font-body);
-    cursor: pointer;
-  }
-  header {
-    display: flex;
-    gap: 1.5rem;
-    align-items: center;
-  }
-  .eyebrow {
-    margin: 0;
-    font: 700 0.72rem var(--font-body);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--accent-ink);
-  }
-  h1 {
-    margin: 0.15rem 0 0;
-    font: 700 2.4rem/1.05 var(--font-display);
-    letter-spacing: -0.02em;
-  }
-  .meta {
-    margin: 0.4rem 0 0;
-    color: var(--muted);
-  }
-  .description {
-    margin: 1.5rem 0 0;
-    font-size: 1.05rem;
-    line-height: 1.6;
-    color: var(--ink-soft);
-  }
-  h2 {
-    margin: 2rem 0 0.75rem;
-    font: 650 1rem var(--font-display);
-  }
-  .items {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    border-top: 1px solid var(--line);
-  }
-  .items li {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.6rem 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .items li.muted {
-    opacity: 0.55;
-  }
-  label {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 0.85rem;
-    cursor: pointer;
-  }
-  input {
-    flex: none;
-    width: 1.15rem;
-    height: 1.15rem;
-    accent-color: var(--accent);
-  }
-  input:disabled + :global(*) {
-    cursor: default;
-  }
-  .text {
-    display: grid;
-    min-width: 0;
-  }
-  .name {
-    font-weight: 650;
-  }
-  .desc {
-    font-size: 0.85rem;
-    color: var(--muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .badge {
-    flex: none;
-    padding: 0.15rem 0.6rem;
-    border-radius: 999px;
-    font-size: 0.75rem;
-    font-weight: 650;
-    color: var(--ink-soft);
-    background: var(--hover);
-  }
-  .badge.required {
-    color: var(--accent-ink);
-    background: var(--accent-soft);
-  }
+  /* Nothing to say about the removal: no empty row. */
+  .impact-row:not(:has(> *)) { display: none; }
   .link {
     flex: none;
+    min-height: 2.5rem;
+    padding: 0;
     border: 0;
     background: none;
     color: var(--accent-ink);
-    font: 600 0.85rem var(--font-body);
+    font: 600 .875rem var(--font-body);
     cursor: pointer;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-    margin-top: 1.25rem;
-  }
-  .big {
-    height: 2.75rem;
-    padding: 0 1.4rem;
-    border-radius: 999px;
-    font-size: 0.95rem;
-  }
-  .hint {
-    font-size: 0.82rem;
-    color: var(--muted);
   }
 </style>

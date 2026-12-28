@@ -22,7 +22,7 @@ furnish collection add https://github.com/furnish-self-service/self-service-exam
 
 ## Install your first app
 
-Open **Discover** and select an app. Expand **Steps** to review the changes and any administrator permissions it needs. Choose **Install**, then open **Activity** to follow the installation. You can find the app under **Installed** when it finishes.
+Open **Discover** and select an app. Expand **What this sets up** to review the changes and any administrator permissions it needs. Choose **Install**, then open **Activity** to follow the installation. You can find the app under **Installed** when it finishes.
 
 ## Next
 

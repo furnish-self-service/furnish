@@ -21,7 +21,7 @@ Choose an installation scope. If IT already deployed Furnish, [connect to your c
 
 ## Install Furnish without administrator rights
 
-Use the [current-user instructions](user-install.md) on Windows, macOS or Linux. System-wide changes can still require administrator approval. Check **Steps** before installing an app.
+Use the [current-user instructions](user-install.md) on Windows, macOS or Linux. System-wide changes can still require administrator approval. Check **What this sets up** before installing an app.
 
 ## Homebrew
 

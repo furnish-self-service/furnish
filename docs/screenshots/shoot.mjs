@@ -116,7 +116,7 @@ async function stepsShots(prefix) {
       await click(nav(discover));
       await settled();
       await click(`${card(app)}//button[contains(@aria-label, '${app}')]`);
-      await click("//details[summary[contains(., 'Steps') or contains(., 'Schritte')]]/summary");
+      await click("//details[summary[contains(., 'What this sets up') or contains(., 'Was diese App einrichtet')]]/summary");
       await waitFor('preview', async () => (await findAll("//details[@open]//li")).length > 0);
       await sleep(1500);
       await js(`document.evaluate("//details[@open][.//li]", document, null, 9, null).singleNodeValue.scrollIntoView({block: "start"})`);
@@ -172,7 +172,7 @@ const scenes = {
     await crop('questions', '//dialog[@open]');
     await click("//dialog[@open]//fieldset[@data-question='role']/label[normalize-space()='Office work']");
     await click("//dialog[@open]//button[normalize-space()='Save answers']");
-    await waitFor('recommendations', () => find("//div[contains(@class,'recommended')]//h3[normalize-space()='Thunderbird']"));
+    await waitFor('recommendations', () => find("//div[contains(@class,'recommended')]//h3[normalize-space()='Firefox']"));
     await settled();
     await js('window.scrollTo(0, 0)');
     await shot('discover');
@@ -187,16 +187,16 @@ const scenes = {
 
     // An app's page with the preview of its steps.
     await click(`${card('Thunderbird')}//button[@aria-label='Open Thunderbird']`);
-    await click("//details[summary[contains(., 'Steps')]]/summary");
+    await click("//details[summary[contains(., 'What this sets up')]]/summary");
     await waitFor('preview', async () => (await findAll("//details[@open]//li")).length > 0);
     await shot('app-detail');
-    await crop('app-detail', "//section[contains(@class,'detail')]/header");
+    await crop('app-detail', "//section[contains(@class,'detail')]/header", "//div[contains(@class,'status-card')]");
     // Installing it: the same steps, live.
     await click("//button[contains(@class,'action') and normalize-space()='Install']");
     await waitFor('running step', () => find("//li[contains(@class,'running')]"));
     await sleep(1500);
     await shot('install-progress');
-    await crop('install-progress', "//details[@open][summary[contains(., 'Steps')]]");
+    await crop('install-progress', "//details[@open][summary[contains(., 'What this sets up')]]");
     await waitFor('installed', () => find("//*[contains(normalize-space(), 'Installed Thunderbird in')]"), 60000);
     await noToasts();
     await click(nav('Discover'));
@@ -207,7 +207,7 @@ const scenes = {
     await click(nav('Activity'));
     await waitFor('queue', async () => (await findAll("//ol[contains(@class,'queue')]/li")).length >= 1);
     await shot('activity');
-    await crop('activity', '//main/section');
+    await crop('activity', '//main//section');
     await click(nav('Discover'));
     for (const app of ['GIMP', 'Inkscape', 'VLC']) {
       await waitFor(`${app} installed`, () => find(`${card(app)}//*[normalize-space()='Installed']`), 90000);
@@ -265,7 +265,7 @@ const scenes = {
     await click(nav('Settings'));
     await click("//select[@id='language']/option[@value='de']");
     await click(nav('Entdecken'));
-    await waitFor('recommendations', () => find("//div[contains(@class,'recommended')]//h3[normalize-space()='Thunderbird']"));
+    await waitFor('recommendations', () => find("//div[contains(@class,'recommended')]//h3[normalize-space()='Firefox']"));
     await settled();
     await js('window.scrollTo(0, 0)');
     await shot('discover-de');
@@ -288,7 +288,7 @@ const scenes = {
     await click(`${card('7-Zip')}//button[@aria-label='Open 7-Zip']`);
     await click("//button[contains(@class,'action') and normalize-space()='Install']");
     const header = "//section[contains(@class,'detail')]/header";
-    const offer = "//div[contains(@class,'differ')][.//button[starts-with(normalize-space(), 'Install the version from')]]";
+    const offer = "//div[contains(@class,'offer')][.//button[starts-with(normalize-space(), 'Install the version from')]]";
     await waitFor('earlier version offered', () => find(offer), 60000);
     await noToasts();
     await js('window.scrollTo(0, 0)');
@@ -296,7 +296,7 @@ const scenes = {
     await crop('fallback', header, offer);
     // Installing that version holds 7zip there.
     await click(`${offer}//button`);
-    const held = "//div[contains(@class,'differ')][.//button[normalize-space()='Try the current version']]";
+    const held = "//div[contains(@class,'offer')][.//button[normalize-space()='Try the current version']]";
     await waitFor('held', () => find(held), 60000);
     await waitFor('installed', () => find("//*[normalize-space()='Installed and up to date']"), 60000);
     await noToasts();
@@ -311,7 +311,7 @@ const scenes = {
     await js('window.scrollTo(0, 0)');
     await click(`${card('Firefox')}//button[@aria-label='Open Firefox']`);
     await shot('app-detail-dark');
-    await crop('app-detail-dark', "//section[contains(@class,'detail')]/header");
+    await crop('app-detail-dark', "//section[contains(@class,'detail')]/header", "//div[contains(@class,'status-card')]");
   },
 };
 

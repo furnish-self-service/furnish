@@ -65,6 +65,8 @@ export const pl: Record<keyof typeof en, Entry> = {
 
   // Shared words
   'common.back': '← Wstecz',
+  'common.moreActions': 'Więcej działań',
+  'common.details': 'Szczegóły',
   'common.cancel': 'Anuluj',
   'common.remove': 'Usuń',
   'common.install': 'Zainstaluj',
@@ -187,7 +189,6 @@ export const pl: Record<keyof typeof en, Entry> = {
   'app.zeroInstallPackageUpdates': 'Zero Install zarządza aktualizacjami pakietów {packages}',
   'activity.currentState': 'Bieżący stan · {state}',
   'app.status.installed': 'Zainstalowana i aktualna',
-  'app.status.needsUpdate': 'Zainstalowana, dostępna aktualizacja',
   'app.status.notInstalled': 'Niezainstalowana',
   'app.status.unavailable': 'Niedostępna w tym systemie',
   'app.status.blocked': 'Wymaga: {what}',
@@ -211,7 +212,6 @@ export const pl: Record<keyof typeof en, Entry> = {
   'app.autoRepairLocked': 'Naprawiaj automatycznie (ustawione przez Twoją organizację)',
   'app.autoRepairGlobalOff': 'Automatyczne naprawy są wyłączone w ustawieniach.',
   'app.autoUpdateLocked': 'Aktualizuj automatycznie (ustawione przez Twoją organizację)',
-  'app.status.securityUpdate': 'Zainstalowana, wymagana aktualizacja zabezpieczeń',
   'app.status.unacceptable': 'Zainstalowana jest wersja {installed}. {needs}',
   'app.requiredUpdate': '{collection} wymaga: {needs}. Zainstalowana jest wersja {installed}, więc wersja {target} instaluje się od razu.',
   'app.requiredUnknown': '{brand} nie może sprawdzić wersji tej aplikacji względem wersji, których wymaga {collection}.',
@@ -233,7 +233,7 @@ export const pl: Record<keyof typeof en, Entry> = {
   'app.heldChosen': 'Wybrano wersję aplikacji {app} z {date}. Aplikacja {app} pozostanie w tej wersji, dopóki nie wybierzesz innej.',
   'app.heldChosenNewer': 'Wybrano wersję aplikacji {app} z {date}. Dostępna jest nowsza wersja.',
   'app.installCurrent': 'Zainstaluj bieżącą wersję',
-  'app.previousWorks': 'Instalacja aplikacji {app} nie powiodła się. Wersja z {date} może działać.',
+  'app.previousWorks': 'Wersja z {date} może działać.',
   'app.installPrevious': 'Zainstaluj wersję z {date}',
   'app.optionsDiffer': 'Aplikacja {app} jest zainstalowana z innymi opcjami. Zainstaluj ją ponownie, aby zastosować bieżące.',
   'app.reinstalling': 'Ponowna instalacja…',
@@ -245,11 +245,10 @@ export const pl: Record<keyof typeof en, Entry> = {
   'app.dependencies': 'Zależności',
   'app.dependenciesLead': 'Instalowane razem z aplikacją {app}.',
   'app.dependenciesLeadOptional': 'Instalowane razem z aplikacją {app}. Odznacz opcjonalne, których nie potrzebujesz.',
+  'app.changeCount': { one: '{n} zmiana', few: '{n} zmiany', many: '{n} zmian', other: '{n} zmiany' },
   'app.setsUp': 'Co konfiguruje ta aplikacja',
   'app.steps': 'Kroki',
-  'app.stepsHint': 'podgląd i postęp na żywo',
   'app.versions': 'Wersje',
-  'app.versionsHint': 'zainstaluj wcześniejszą',
   'versions.loading': 'Wyszukiwanie wersji…',
   'versions.lead': 'Aplikacja {app} pozostanie w wersji zainstalowanej tutaj, dopóki nie wybierzesz innej.',
   'versions.current': 'Bieżąca',
@@ -269,7 +268,6 @@ export const pl: Record<keyof typeof en, Entry> = {
 
   // KitDetail.svelte
   'kit.chooseInstall': 'Wybierz aplikacje do zainstalowania',
-  'kit.details': 'Szczegóły',
   'kit.detailsOf': 'Szczegóły aplikacji {app}',
   'kit.install': {
     one: 'Zainstaluj {n} aplikację',

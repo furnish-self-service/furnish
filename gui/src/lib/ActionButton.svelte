@@ -3,6 +3,8 @@
   // Uninstall); while running it turns, in place, into a progress pill that fills like a level,
   // with an always-visible stop control inside it (app-store pattern: no layout shift, no
   // hover-only controls). First stop click aborts after the current step, second one forces.
+  // `large`: on the app's own page, whose status card already says what is needed or running, so
+  // only something to click shows there, and a running operation leaves just the stop control.
   import type { AppInfo } from './api';
   import { appStatus, recheckClosed, store, requestInstall, uninstall, stop, dequeue, askQuestions, appName } from './state.svelte';
   import { t } from './i18n.svelte';
@@ -34,6 +36,8 @@
   const quiet = $derived(!busy && status === 'installed');
   const verb = $derived(busy === 'uninstall' ? 'uninstall' : status === 'needsUpdate' ? 'update' : 'install');
 
+  const stopTitle = $derived(stopping ? t('action.interrupt') : t(`action.stopAfter.${verb}`));
+
   function run(event: MouseEvent) {
     event.stopPropagation();
     if (status === 'installed') return uninstall(app);
@@ -48,9 +52,9 @@
 </script>
 
 {#if status === undefined}
-  <span class="checking" class:large>{t('catalog.checking')}</span>
+  {#if !large}<span class="checking">{t('catalog.checking')}</span>{/if}
 {:else if status === 'error'}
-  <span class="checking" class:large>{t('action.status')}</span>
+  {#if !large}<span class="checking">{t('action.status')}</span>{/if}
 {:else if app.unanswered.length && !busy && !queued && status !== 'installed' && status !== 'needsUpdate'}
   <!-- The collection asks something first (e.g. your role); installing waits for the answer. -->
   <button class="action" class:large onclick={(e) => { e.stopPropagation(); askQuestions(true); }}>{t('action.answerFirst')}</button>
@@ -58,9 +62,11 @@
   <!-- No acceptable version is offered: the card and the app page say what is needed. -->
 {:else if status === 'blocked' && !app.dependencies.some((d) => d.required || d.selected) && !busy && !queued}
   <!-- A tool this app needs is missing and the collection doesn't provide it. -->
-  <span class="checking needs" class:large title={t('action.needs', { what: store.checks[app.key]?.reason ?? t('common.missingTool') })}>
-    {t('action.needs', { what: (store.checks[app.key]?.reason ?? t('common.missingTool')).split(' (')[0] })}
-  </span>
+  {#if !large}
+    <span class="checking needs" title={t('action.needs', { what: store.checks[app.key]?.reason ?? t('common.missingTool') })}>
+      {t('action.needs', { what: (store.checks[app.key]?.reason ?? t('common.missingTool')).split(' (')[0] })}
+    </span>
+  {/if}
 {:else if store.queue.some(q => q.key === app.key && q.waitingForClose?.length)}
   <button class="action" class:large onclick={(event) => { event.stopPropagation(); recheckClosed(app.key); }}>{t('queue.recheckClosed')}</button>
 {:else if queued}
@@ -76,15 +82,19 @@
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7m0-7l-7 7" /></svg>
     </button>
   </div>
+{:else if busy && large}
+  <button class="secondary stop" title={stopTitle} disabled={stopping === 'force'} onclick={halt}>
+    {stopping ? t('action.forceStop') : t('action.abort')}
+  </button>
 {:else if busy}
   <!-- Running: same slot, now progress + stop. -->
-  <div class="action busy" class:large role="group" aria-label={t('action.busyLabel', { label, app: appName(app) })} aria-busy="true">
+  <div class="action busy" role="group" aria-label={t('action.busyLabel', { label, app: appName(app) })} aria-busy="true">
     <span class="fill" aria-hidden="true"></span>
     <span class="label">{label}</span>
     <button
       class="halt"
       aria-label={stopping ? t('action.forceStop') : t('action.abort')}
-      title={stopping ? t('action.interrupt') : t(`action.stopAfter.${verb}`)}
+      title={stopTitle}
       disabled={stopping === 'force'}
       onclick={halt}
     >
@@ -133,10 +143,12 @@
     cursor: pointer;
     transition: background 0.15s;
   }
-  .large {
-    width: max(11.75rem, var(--action-large-width, 0px));
+  .large,
+  .stop {
+    width: auto;
     height: 2.75rem;
-    font-size: 1rem;
+    border-radius: 10px;
+    font-size: 0.92rem;
   }
   button.action:hover:not(:disabled) {
     background: var(--accent-strong);
@@ -164,9 +176,6 @@
     justify-content: flex-start;
     padding: 0 2.3rem 0 1rem;
     cursor: progress;
-  }
-  .large.busy {
-    padding-right: 2.9rem;
   }
   .queued {
     justify-content: flex-start;

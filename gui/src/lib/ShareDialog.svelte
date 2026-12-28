@@ -1,4 +1,5 @@
 <script lang="ts">
+  // Makes a link that installs, updates or uninstalls an app or kit. Its page opens it with `open()`.
   import { actionUrl, formatActionLink, linkActions, type ActionLink, type LinkAction } from './action-link';
   import { t } from './i18n.svelte';
 
@@ -13,7 +14,7 @@
 
   const value = $derived(formatActionLink(url, format, t(`share.${action}`, { name })));
 
-  function open() {
+  export function open() {
     action = 'install';
     format = 'url';
     feedback = '';
@@ -42,7 +43,6 @@
   }
 </script>
 
-<button class="secondary" aria-haspopup="dialog" onclick={open}>{t('share.open')}</button>
 <dialog bind:this={dialog} aria-labelledby={heading}>
   <h2 id={heading}>{t('link.share')}</h2>
   <label>{t('share.action')}

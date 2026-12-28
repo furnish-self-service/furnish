@@ -80,5 +80,6 @@
     border-inline-start: 0.2rem solid var(--highlight-ink);
     text-align: start;
   }
-  p { margin: 0.3rem 0; }
+  p, ul { margin: 0.3rem 0; }
+  ul { padding-inline-start: 1.25rem; }
 </style>
