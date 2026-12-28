@@ -743,6 +743,10 @@ export const es: Record<keyof typeof en, Entry> = {
   'toast.saveSettings': 'No se pudo guardar la configuración',
   'toast.changeOption': 'No se pudo cambiar {name}',
   'toast.saveAnswer': 'No se pudo guardar la respuesta para {collection}',
+  // The notification about collections that haven't updated for a while
+  'updateFailure.title': 'Las actualizaciones fallan desde el {date}',
+  'updateFailure.signIn': 'Tu sesión en {name} ha caducado. Vuelve a iniciar sesión para recibir nuevas aplicaciones y actualizaciones.',
+  'updateFailure.other': '{brand} no puede actualizar {names}. Abre {brand} para ver el motivo.',
   // The tray menu (sent to src-tauri/src/tray.rs)
   'tray.open': 'Abrir {brand}',
   'tray.check': 'Buscar actualizaciones',
@@ -750,6 +754,7 @@ export const es: Record<keyof typeof en, Entry> = {
   'tray.quit': 'Salir de {brand}',
   'tray.updates': { one: '{n} actualización', other: '{n} actualizaciones' },
   'tray.checking': 'Buscando actualizaciones…',
+  'tray.failing': 'Las actualizaciones fallan',
   'tray.installing': 'Instalando {app}',
   'tray.uninstalling': 'Desinstalando {app}',
   'tray.tooltip': '{brand}: {status}',

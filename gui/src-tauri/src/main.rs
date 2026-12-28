@@ -10,6 +10,7 @@ mod desktop_entry;
 mod autostart;
 mod desktop_update;
 mod selfupdate;
+mod notification;
 mod tray;
 mod tray_icon;
 
@@ -131,6 +132,9 @@ struct CollectionInfo {
     /// The server had a newer commit than the one checked out, when furnish last looked.
     #[serde(rename = "updateAvailable")]
     update_available: bool,
+    /// Since when (Unix milliseconds) its updates fail without one succeeding.
+    #[serde(rename = "failingSince")]
+    failing_since: Option<u64>,
 }
 
 /// The organization's branding (policy `branding`), checked: colors are `#rgb`/`#rrggbb`, theme
@@ -314,6 +318,7 @@ fn collection_info(c: &catalog::Collection) -> anyhow::Result<CollectionInfo> {
         language: locales.language,
         locales: locales.files,
         update_available: c.update_available(),
+        failing_since: c.failing_since(),
     })
 }
 
@@ -648,6 +653,12 @@ fn set_tray(app: tauri::AppHandle, texts: tray::Texts) -> CmdResult<()> {
 }
 
 /// Clone the admin's preset collections this user doesn't have yet; returns problems.
+/// Tell the person, who may only see the tray icon, that collections haven't updated for a while.
+#[tauri::command]
+fn notify_update_failure(app: tauri::AppHandle, title: String, body: String, open: String) {
+    notification::show(&app, branding_info().name, title, body, open);
+}
+
 #[tauri::command]
 async fn ensure_presets() -> CmdResult<Vec<String>> {
     blocking(|| Ok(catalog::ensure_presets())).await
@@ -1046,6 +1057,7 @@ fn main() -> std::process::ExitCode {
             system_load,
             set_setting,
             set_tray,
+            notify_update_failure,
             ensure_presets,
             refresh_endpoints,
             list_collections,

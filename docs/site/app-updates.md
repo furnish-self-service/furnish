@@ -15,6 +15,7 @@ By default, the desktop app checks for updates at launch and every 30 minutes wh
 - **Update all** queues every available app update, including apps with automatic updates turned off. Follow the queue in **Activity**.
 - If a step needs another app to close, quit the named app, then select **Recheck and continue**. Independent items continue while the step is paused.
 - Automatic updates can wait while the computer is busy. A required security update takes precedence over this setting and an app’s automatic-update preference.
+- If a collection’s updates keep failing for a day, Furnish shows one notification and marks its tray icon until an update succeeds. Select the notification to sign in again or see the error.
 
 ## Review collection changes
 

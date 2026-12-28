@@ -643,6 +643,7 @@ fn clone(url: &str, name: &str, managed: bool, replace: bool, requested: Option<
         }
         if replacing { remove_repository(&backup); }
         remember_remote_head(&remote_heads_file(), name, &source_key(url, &tracking), &target_ref.commit);
+        update_succeeded(&update_failures_file(), name);
         Ok(())
     };
     if let Err(err) = set_up() {
@@ -693,7 +694,32 @@ fn remote_heads_file() -> PathBuf {
     data_dir().join("remote-heads.json")
 }
 
-fn read_remote_heads(file: &Path) -> serde_json::Map<String, Value> {
+/// Since when (Unix milliseconds) the updates of a collection fail without one succeeding
+/// (`update-failures.json` in the data folder), so the desktop app can tell a lasting problem
+/// from being offline for a moment, also across restarts.
+fn update_failures_file() -> PathBuf {
+    data_dir().join("update-failures.json")
+}
+
+fn update_failed(file: &Path, name: &str) {
+    if failing_since(file, name).is_some() { return; }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    edit_state(file, |failures| {
+        failures.entry(name).or_insert_with(|| now.into());
+    });
+}
+
+fn update_succeeded(file: &Path, name: &str) {
+    if failing_since(file, name).is_none() { return; }
+    edit_state(file, |failures| { failures.remove(name); });
+}
+
+fn failing_since(file: &Path, name: &str) -> Option<u64> {
+    read_state(file).get(name)?.as_u64()
+}
+
+/// A small JSON object in the data folder with an entry per collection.
+fn read_state(file: &Path) -> serde_json::Map<String, Value> {
     fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
@@ -713,27 +739,27 @@ fn persist_tracking(name: &str, requested: Option<&Tracking>) -> Result<()> {
 }
 
 fn remember_remote_head(file: &Path, name: &str, source: &str, commit: &str) {
-    edit_remote_heads(file, |heads| {
+    edit_state(file, |heads| {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         heads.insert(name.into(), serde_json::json!({ "commit": commit, "source": source, "checkedAt": now }));
     });
 }
 
 /// Checks of different collections run concurrently. Serialize the read/modify/write and let
-/// readers see the old or new complete cache. A cache-write failure only delays the indicator.
-fn edit_remote_heads(file: &Path, edit: impl FnOnce(&mut serde_json::Map<String, Value>)) {
-    let Some(dir) = file.parent() else { return };
-    let Ok(Some(_lock)) = lock(dir, "remote-heads") else { return };
-    let mut heads = read_remote_heads(file);
-    edit(&mut heads);
+/// readers see the old or new complete state. A write failure only delays the indicator.
+fn edit_state(file: &Path, edit: impl FnOnce(&mut serde_json::Map<String, Value>)) {
+    let (Some(dir), Some(name)) = (file.parent(), file.file_stem()) else { return };
+    let Ok(Some(_lock)) = lock(dir, &name.to_string_lossy()) else { return };
+    let mut state = read_state(file);
+    edit(&mut state);
     if let Ok(mut temp) = tempfile::NamedTempFile::new_in(dir)
-        && serde_json::to_writer_pretty(temp.as_file_mut(), &heads).is_ok() {
+        && serde_json::to_writer_pretty(temp.as_file_mut(), &state).is_ok() {
         let _ = temp.persist(file);
     }
 }
 
 fn remote_head_differs(file: &Path, name: &str, source: &str, head: &str) -> bool {
-    let heads = read_remote_heads(file);
+    let heads = read_state(file);
     let Some(cached) = heads.get(name) else { return false };
     cached["source"].as_str() == Some(source) && cached["commit"].as_str().is_some_and(|c| c != head)
 }
@@ -755,7 +781,8 @@ pub fn remove(name: &str) -> Result<()> {
     }
     remove_repository(&removed);
     status_cache::forget(name);
-    edit_remote_heads(&remote_heads_file(), |heads| { heads.remove(name); });
+    edit_state(&remote_heads_file(), |heads| { heads.remove(name); });
+    update_succeeded(&update_failures_file(), name);
     if let Some(url) = url { crate::auth::forget(&url); }
     Ok(())
 }
@@ -814,6 +841,11 @@ impl Collection {
         self.head().is_ok_and(|head| remote_head_differs(&remote_heads_file(), &self.name, &source_key(&url, &tracking), &head))
     }
 
+    /// Since when (Unix milliseconds) this collection's updates fail, if the last one did.
+    pub fn failing_since(&self) -> Option<u64> {
+        failing_since(&update_failures_file(), &self.name)
+    }
+
     /// Apply the chosen target before persisting the user's choice. None resumes inherited tracking.
     pub fn set_tracking(&self, requested: Option<&Tracking>) -> Result<(String, String)> {
         let _lock = self.lock()?;
@@ -828,6 +860,7 @@ impl Collection {
         if let Ok(head) = self.head() {
             remember_remote_head(&remote_heads_file(), &self.name, &source_key(&url, &tracking), &head);
         }
+        update_succeeded(&update_failures_file(), &self.name);
         Ok(updated)
     }
 
@@ -839,6 +872,15 @@ impl Collection {
     /// Apply only when the current checkout and verified remote still match a comparison.
     pub fn update_reviewed(&self, reviewed: Option<&ReviewedRevisions>) -> Result<(String, String)> {
         let result = self.update_unreported(reviewed);
+        // The service updates for its clients, and each keeps its own state. A reviewed update can
+        // fail only because the review is out of date.
+        if !crate::service::in_service() {
+            match &result {
+                Ok(_) => update_succeeded(&update_failures_file(), &self.name),
+                Err(_) if reviewed.is_none() => update_failed(&update_failures_file(), &self.name),
+                Err(_) => {}
+            }
+        }
         let error = result.as_ref().err().map(|e| format!("{e:#}"));
         if let Some(message) = &error
             && !crate::service::in_service()
@@ -892,7 +934,7 @@ impl Collection {
             // network request says nothing about the server's refs, so retain that observation.
             if current_source && err.is::<tracking::MissingRef>() {
                 let source = source_key(url, tracking);
-                edit_remote_heads(&remote_heads_file(), |heads| {
+                edit_state(&remote_heads_file(), |heads| {
                     if heads.get(&self.name).is_some_and(|cached| cached["source"] == source) { heads.remove(&self.name); }
                 });
             }
@@ -2968,6 +3010,27 @@ mod tests {
         git(Some(&copy), &["pull", "-q"]).unwrap();
         assert!(!remote_head_differs(&file, "c", "source", &head()));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failing_updates_count_from_the_first_failure_until_one_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("update-failures.json");
+        update_succeeded(&file, "c");
+        assert!(!file.exists(), "nothing to remember while updates succeed");
+        assert_eq!(failing_since(&file, "c"), None);
+
+        fs::write(&file, r#"{"c":1000}"#).unwrap();
+        update_failed(&file, "c");
+        assert_eq!(failing_since(&file, "c"), Some(1000), "a later failure keeps the first one's time");
+        update_failed(&file, "other");
+        assert!(failing_since(&file, "other").is_some_and(|since| since > 1000));
+
+        update_succeeded(&file, "c");
+        assert_eq!(failing_since(&file, "c"), None);
+        assert!(failing_since(&file, "other").is_some(), "per collection");
+        update_failed(&file, "c");
+        assert!(failing_since(&file, "c").is_some_and(|since| since > 1000), "a new failure starts over");
     }
 
     #[test]
