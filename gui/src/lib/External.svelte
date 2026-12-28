@@ -30,14 +30,6 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem;
-    margin-bottom: 1.5rem;
-    padding: 1rem 1.15rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
-    font-size: 0.92rem;
-    line-height: 1.5;
-    color: var(--ink-soft);
   }
   p {
     margin: 0;

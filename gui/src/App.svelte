@@ -150,11 +150,9 @@
   // The install button keeps one width whatever it says; measure that width from this
   // language's labels in the system font (see the sizer below and ActionButton.svelte).
   let actionWidth = $state(0);
-  let actionLargeWidth = $state(0);
   $effect(() => {
     const root = document.documentElement.style;
     if (actionWidth) root.setProperty('--action-width', `${actionWidth}px`);
-    if (actionLargeWidth) root.setProperty('--action-large-width', `${actionLargeWidth}px`);
   });
   const idleLabels = $derived([t('common.install'), t('common.update'), t('common.uninstall'), t('action.answerFirst')]);
   const busyLabels = $derived([
@@ -167,12 +165,10 @@
 
 <svelte:window onfocus={checkInstalledDesktop} onmousedown={onMouse} onmouseup={onMouse} onkeydown={onKey} />
 
-{#snippet sizer()}
+<div class="sizer" aria-hidden="true" bind:clientWidth={actionWidth}>
   {#each idleLabels as label}<span>{label}</span>{/each}
   {#each busyLabels as label}<span class="busy">{label}</span>{/each}
-{/snippet}
-<div class="sizer" aria-hidden="true" bind:clientWidth={actionWidth}>{@render sizer()}</div>
-<div class="sizer large" aria-hidden="true" bind:clientWidth={actionLargeWidth}>{@render sizer()}</div>
+</div>
 
 <div class="shell" inert={store.desktopRestart === 'launching'}>
   <nav aria-label={t('nav.sections')}>
@@ -374,7 +370,7 @@
     font-size: 0.85em;
   }
 
-  /* Paddings, border and font match ActionButton.svelte's .action, .busy and .large. */
+  /* Paddings, border and font match ActionButton.svelte's .action and .busy. */
   .sizer {
     position: absolute;
     visibility: hidden;
@@ -390,12 +386,6 @@
   }
   .sizer span.busy {
     padding-right: 2.3rem;
-  }
-  .sizer.large {
-    font-size: 1rem;
-  }
-  .sizer.large span.busy {
-    padding-right: 2.9rem;
   }
   .shell {
     display: grid;

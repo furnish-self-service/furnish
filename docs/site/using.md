@@ -26,7 +26,7 @@ The next sync adds any new collections your organization publishes. To restore a
 Select an app to see its source and what it will change on your device. Expand a section to inspect the details.
 
 - **Versions** lists the revisions you can install by date. See [Earlier versions](app-updates.md#earlier-versions-of-an-app).
-- **Steps** shows the commands, permissions, package manager and package name for this device. A skipped step includes the reason and the DSC expression you can copy.
+- **What this sets up** shows the commands, permissions, package manager and package name for this device. A skipped step includes the reason and the DSC expression you can copy.
 - **Activity log** shows package manager output from the last installation.
 - **DSC configuration** shows the source file from the collection.
 
@@ -34,13 +34,13 @@ Select an app to see its source and what it will change on your device. Expand a
 
 ## Install, update, uninstall
 
-Select **Install**, **Update** or **Uninstall** on the app page. Expand **Steps** to see the start time, duration and result for each step. Select Stop once to finish the current step before stopping, or twice to interrupt it.
+Select **Install** or **Update** on the app page, or **Uninstall** in its ⋯ menu. Expand **What this sets up** to see the start time, duration and result for each step. Select **Abort** to finish the current step before stopping, then **Force stop** to interrupt it.
 
 If the system requests administrator credentials, canceling the prompt cancels the installation. On managed devices, IT can authorize the Furnish service to install approved apps for standard users.
 
 ### Why is Uninstall unavailable?
 
-If the collection doesn’t define how to remove an app or setting, the app page explains why **Uninstall** is unavailable.
+If the collection doesn’t define how to remove an app or setting, the ⋯ menu on the app page explains why **Uninstall** is unavailable.
 
 If another tool installed the app, Furnish shows its location and leaves updates and removal to that tool. For example, uninstall an npm package with npm.
 
@@ -64,7 +64,7 @@ Choose **Settings → Language** to override the system language. If a collectio
 
 ## Share an app or kit
 
-Choose **Share** on the app or kit page. Select the action (install, update or uninstall), choose URL, HTML or Markdown, then select **Copy link**. The recipient reviews the action before Furnish applies it.
+Choose **Share** in the ⋯ menu on the app or kit page. Select the action (install, update or uninstall), choose URL, HTML or Markdown, then select **Copy link**. The recipient reviews the action before Furnish applies it.
 
 For example, `furnish://update?collection=work&app=editor` opens a confirmation for the editor update. The recipient must already have the named collection. If it is missing, they can add it separately where policy permits, then reopen the link.
 

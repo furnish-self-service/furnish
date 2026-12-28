@@ -97,6 +97,12 @@ const search = (value) => wd('POST', s('/execute/sync'), {
 const prop = async (xpath, name) => wd('GET', s(`/element/${await find(xpath)}/property/${name}`));
 const isOpen = async (xpath) => wd('GET', s(`/element/${await find(xpath)}/property/open`));
 const button = (label) => `//button[normalize-space()='${label}']`;
+// The app and kit pages: an action in the ⋯ menu, and the row with the steps.
+const menuItem = async (label) => {
+  await click("//button[@aria-label='More actions']");
+  await click(`//button[@aria-label='More actions']/following-sibling::div${button(label)}`);
+};
+const stepsPanel = "//details[summary[contains(., 'What this sets up')]]";
 // A sidebar entry; Collections may carry a count after its name.
 const nav = (label) => `//nav//button[starts-with(normalize-space(), '${label}')]`;
 
@@ -147,7 +153,7 @@ function inContainer(args, root = false) {
 const steps = [
   ['Steps previews the NixOS resource in the desktop app', async () => {
     await click(`${card('nixos-preview')}//button[@aria-label='Open nixos-preview']`);
-    const panel = "//details[summary[contains(., 'Steps')]]";
+    const panel = stepsPanel;
     await click(`${panel}/summary`);
     await waitFor('NixOS removal preview', async () => (await text(panel)).includes('change nothing'));
     await click(`${panel}//button[normalize-space()='Install']`);
@@ -155,7 +161,7 @@ const steps = [
     await click(nav('Discover'));
   }],
   ['a session-changing install explains when to sign out in its preview and completed results', async () => {
-    const panel = "//details[summary[contains(., 'Steps')]]";
+    const panel = stepsPanel;
     await click(`${card('session-notice')}//button[@aria-label='Open session-notice']`);
     if (!(await isOpen(panel))) await click(`${panel}/summary`);
     await waitFor('login notice in install preview', async () => (await text(panel)).includes('After installation, sign out of your computer'));
@@ -164,7 +170,7 @@ const steps = [
     const after = 'Sign out of your computer and sign back in to use these changes.';
     await waitFor('completed plan gives the login instruction', async () => (await text(panel)).includes(after));
     await click(`${panel}/summary`);
-    await waitFor('login instruction remains visible with expert Steps closed', async () => (await text("//p[@role='status']")).includes(after));
+    await waitFor('login instruction remains visible with the steps closed', async () => (await text("//p[@role='status']")).includes(after));
     await click(nav('Activity'));
     const history = "//li[contains(@class,'history')][.//*[normalize-space()='Installed session-notice']]";
     await waitFor('Activity retains the login instruction', async () => (await text(history)).includes(after));
@@ -299,7 +305,7 @@ const steps = [
   }],
   ['app Share generates a link for each action', async () => {
     await click(`${card('hyperfine')}//button[@aria-label='Open hyperfine']`);
-    await click(button('Share'));
+    await menuItem('Share');
     const dialog = '//dialog[@open]';
     for (const action of ['install', 'update', 'uninstall']) {
       await click(`${dialog}//option[@value='${action}']`);
@@ -399,6 +405,8 @@ const steps = [
     await waitFor('program path below the header', () => find("//section/header/following-sibling::*//code[contains(., '/bin/elsewhere-tool')]"));
     await snap('external-installation');
     await waitFor('its version can\'t be checked', async () => (await text('//section')).includes("Acme Apps can't check this app's version against the versions fixture requires: it was installed outside Acme Apps, at "));
+    await click("//button[@aria-label='More actions']");
+    await waitFor('menu open', () => find(button('Share')));
     if ((await findAll(button('Uninstall'))).length) throw new Error('offers Uninstall');
     await click(button('Discover'));
   }],
@@ -448,7 +456,7 @@ const steps = [
     renameSync(definition, definition + '.held');
     const panel = "//details[contains(@class,'failed-checks')]";
     try {
-      await click(button('Check status'));
+      await menuItem('Check status');
       await waitFor('failed verification on detail page', () => find(button('Retry check')));
       await click(nav('Updates'));
       await click(`${panel}/summary`);
@@ -483,14 +491,9 @@ const steps = [
     await click(`${panel}/summary`);
     await waitFor('configuration shown', async () => (await isOpen(panel)) && (await text(`${panel}//pre`)).includes('Furnish/Package'));
   }],
-  ['"What this sets up" lists only what applies here, by name', async () => {
-    const list = "//h2[normalize-space()='What this sets up']/following-sibling::ul[1]";
-    const items = await findAll(`${list}/li`);
-    if (items.length !== 1 || (await text(`${list}/li`)).trim() !== 'hyperfine') throw new Error(`expected only the Linux resource: ${await text(list)}`);
-  }],
   ['preview lists the concrete steps and changes nothing', async () => {
     const elevationBeforePreview = log('pkexec.log');
-    const panel = "//details[summary[contains(., 'Steps')]]";
+    const panel = stepsPanel;
     if (await isOpen(panel)) throw new Error('preview open before click');
     await click(`${panel}/summary`);
     // Installed, so the preview shows uninstalling: the exact command and who runs it.
@@ -529,12 +532,12 @@ const steps = [
     await waitFor('log mentions pacman', async () => (await text(lines)).includes('pacman -S'));
   }],
   ['uninstall needs confirmation and returns the app to not installed', async () => {
-    await click(button('Uninstall'));
+    await menuItem('Uninstall');
     await click("//button[contains(@class,'danger') and normalize-space()='Uninstall']");
     await waitFor('Not installed', () => find("//*[normalize-space()='Not installed']"), 30000);
   }],
   ['steps panel follows an install live: current step, then results with durations', async () => {
-    const panel = "//details[summary[contains(., 'Steps')]]";
+    const panel = stepsPanel;
     if (!(await isOpen(panel))) await click(`${panel}/summary`);
     await click("//button[contains(@class,'action') and normalize-space()='Install']");
     const current = `${panel}//li[contains(concat(' ', normalize-space(@class), ' '), ' running ')]`;
@@ -559,23 +562,23 @@ const steps = [
     }
   }],
   ['abort lets the current step finish and skips the rest', async () => {
-    const panel = "//details[summary[contains(., 'Steps')]]";
+    const panel = stepsPanel;
     await click(`${card('toolbox')}//button[@aria-label='Open toolbox']`);
     if (!(await isOpen(panel))) await click(`${panel}/summary`);
     await click("//button[contains(@class,'action') and normalize-space()='Install']");
     await waitFor('first step running', () => find(`${panel}//li[contains(@class,'running') and contains(., 'toolbox-a')]`));
-    await click("//button[@aria-label='Abort']");
+    await click(button('Abort'));
     await waitFor('stopping notice', async () => (await text(panel)).includes('Stopping after this step'));
     await waitFor('run cancelled', async () => (await text(panel)).includes('Installation of toolbox cancelled'), 30000);
     if (!(await text(`${panel}//li[contains(., 'toolbox-a')]`)).includes('Installed')) throw new Error('first step did not finish');
     if (!(await text(`${panel}//li[contains(., 'toolbox-b')]`)).includes('Not run')) throw new Error('second step ran');
   }],
   ['force stop interrupts the running step', async () => {
-    const panel = "//details[summary[contains(., 'Steps')]]";
+    const panel = stepsPanel;
     await click("//button[contains(@class,'action') and normalize-space()='Install']");
     await waitFor('second step running', () => find(`${panel}//li[contains(@class,'running') and contains(., 'toolbox-b')]`));
-    await click("//button[@aria-label='Abort']");
-    await click("//button[@aria-label='Force stop']");
+    await click(button('Abort'));
+    await click(button('Force stop'));
     await waitFor('run cancelled', async () => (await text(panel)).includes('Installation of toolbox cancelled'), 30000);
     if (!(await findAll(`${panel}//li[contains(@class,'cancelled') and contains(., 'toolbox-b')]`)).length) throw new Error('step not marked cancelled');
     if (existsSync(`${workDir}/pkgs/toolbox-b`)) throw new Error('toolbox-b got installed anyway');
@@ -612,7 +615,7 @@ const steps = [
     const item = (app) => `//ul[contains(@class,'items')]/li[.//*[contains(@class,'name') and normalize-space()='${app}']]`;
     await click(button('Discover'));
     await click("//button[@aria-label='Open kit starter']");
-    await click(button('Uninstall apps…'));
+    await menuItem('Uninstall apps…');
     for (const app of ['hyperfine', 'toolbox', 'extras']) {
       if (!(await prop(`${item(app)}//input`, 'checked'))) throw new Error(`${app} not preselected`);
     }
@@ -628,7 +631,7 @@ const steps = [
     const item = (app) => `//ul[contains(@class,'items')]/li[.//*[contains(@class,'name') and normalize-space()='${app}']]`;
     await click("//button[@aria-label='Open kit starter']");
     const required = `${item('hyperfine')}//input`;
-    if (!(await prop(required, 'checked')) || !(await prop(required, 'disabled'))) throw new Error('required item not locked');
+    if ((await findAll(required)).length) throw new Error('required item can be deselected');
     if (!(await text(item('extras'))).includes('Installed')) throw new Error('installed item not marked');
     await click(`${item('toolbox')}//input`); // deselect the default-selected optional item
     await click(button('Install 1 app'));
@@ -658,7 +661,7 @@ const steps = [
   ['uninstall confirmation names the installed app and kit that require the selection', async () => {
     await click(button('Discover'));
     await click(`${card('hyperfine')}//button[@aria-label='Open hyperfine']`);
-    await click(button('Uninstall'));
+    await menuItem('Uninstall');
     const impact = "//div[contains(@class,'impact')]";
     await waitFor('app and kit impact', async () => {
       const message = await text(impact);
@@ -698,7 +701,7 @@ const steps = [
   ['Update all queues updates hidden by search and respects automatic-update preferences', async () => {
     await click(nav('Discover'));
     await click(`${card('hyperfine')}//button[@aria-label='Open hyperfine']`);
-    await waitFor('previous update finished', () => find(button('Uninstall')));
+    await waitFor('previous update finished', () => find("//p[normalize-space()='Installed and up to date']"));
     await click("//label[contains(., 'Update automatically')]/input");
     const optOuts = () => JSON.parse(log('data/settings.json')).noAutoUpdate;
     await waitFor('both automatic updates turned off', () =>
@@ -769,7 +772,7 @@ const steps = [
       if (attempts !== 1) throw new Error(`${attempts} attempts after a refused one, expected no retry until the next check: ${log('denied.log')}`);
       await snap('required-update-card');
       await click(`${card('secure')}//button[@aria-label='Open secure']`);
-      await waitFor('status line', async () => (await text("//p[contains(@class,'status')]")) === 'Installed, security update required');
+      await waitFor('status line', async () => (await text("//p[contains(@class,'status')]")) === 'Security update required');
       const page = await text("//section[contains(@class,'detail')]");
       if (!page.includes('fixture requires 1.5 or later. Version 1.0 is installed, so 1.6 installs right away.')) throw new Error(`detail: ${page}`);
       if (!page.includes('fixture requires this update, so it installs even with automatic updates off.')) throw new Error(`toggle note: ${page}`);
@@ -808,7 +811,7 @@ const steps = [
     // Its saved user install still requires Homebrew until this reinstall applies the change.
     await click(button('Discover'));
     await click(`${card('homebrew')}//button[@aria-label='Open homebrew']`);
-    await click(button('Uninstall'));
+    await menuItem('Uninstall');
     await waitFor('impact uses installed options', async () => (await text("//div[contains(@class,'impact')]")).includes('cli-tool'));
     await click(button('Cancel'));
     await click(button('Discover'));
@@ -1354,10 +1357,10 @@ async function stableUpgrade() {
   }
   await click(nav('Discover'));
   await click(card('hyperfine') + "//button[@aria-label='Open hyperfine']");
-  await click(button('Check status'));
+  await menuItem('Check status');
   await waitFor('reconnected status verified', () => cached('hyperfine').checkedAt > lastCheck);
   const before = log('pkexec.log');
-  await click(button('Uninstall'));
+  await menuItem('Uninstall');
   await waitFor('confirmation identifies the legacy removal', () =>
     find("//li[contains(., 'The original package manager was not recorded. pacman will remove hyperfine.')]"));
   if (before !== log('pkexec.log')) throw new Error('preview changed the installed package');

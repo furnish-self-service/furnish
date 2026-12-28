@@ -46,7 +46,6 @@ struct AppInfo {
     icon: Option<String>,
     /// Data URL of the icon for dark mode (`metadata.furnish.iconDark`).
     icon_dark: Option<String>,
-    resources: Vec<ResourceInfo>,
     /// The app declares one or more periodic health checks.
     has_health_checks: bool,
     /// The DSC configuration document as written in the collection, for experts to inspect.
@@ -76,11 +75,6 @@ struct HeldInfo {
     chosen: bool,
     /// The collection has another version of the app now.
     newer: bool,
-}
-
-#[derive(Serialize)]
-struct ResourceInfo {
-    name: String,
 }
 
 #[derive(Serialize)]
@@ -217,12 +211,6 @@ fn app_info(app: &App) -> AppInfo {
     let options = app.options();
     let current_values = options::values(&options);
     let recorded_values = app.recorded_values();
-    // Only what applies here: experts find the skipped ones in the steps preview.
-    let resources = app
-        .resources_here()
-        .iter()
-        .map(|r| ResourceInfo { name: r["name"].as_str().unwrap_or_default().to_string() })
-        .collect();
     AppInfo {
         key: app.key(),
         cached_check: app.cached_check(),
@@ -233,7 +221,6 @@ fn app_info(app: &App) -> AppInfo {
         categories: app.categories.clone(),
         icon: app.icon.as_deref().and_then(icon_data_url),
         icon_dark: app.icon_dark.as_deref().and_then(icon_data_url),
-        resources,
         has_health_checks: app.doc.pointer("/metadata/furnish/healthChecks").and_then(serde_json::Value::as_object).is_some_and(|checks| !checks.is_empty()),
         source: fs::read_to_string(&app.path).unwrap_or_default(),
         dependencies: items(&app.collection, &app.dependencies_for(&current_values)),

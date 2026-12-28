@@ -12,7 +12,7 @@ Before publishing, check which account runs the steps, how to detect drift and w
 
 ## Changes that need a new login session
 
-If a change takes effect at the next sign-in, **Steps** warns the user before installation. After the change succeeds, the CLI and desktop app prompt the user to sign out and back in.
+If a change takes effect at the next sign-in, **What this sets up** warns the user before installation. After the change succeeds, the CLI and desktop app prompt the user to sign out and back in.
 
 Furnish recognizes changes to Home Manager’s `home.sessionPath` and `home.sessionVariables` and content changes made by `Furnish/File`, `Furnish/Line`, and `Furnish/Block` to standard Unix login profiles such as `~/.profile` and `~/.zprofile`. For a package or custom installer whose changes require a new session, declare this at app level:
 

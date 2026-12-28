@@ -8,11 +8,6 @@ export const openDescriptionLink = (url: string) => invoke<void>('open_descripti
 
 export type Status = 'installed' | 'notInstalled' | 'needsUpdate' | 'unavailable' | 'blocked';
 
-/** A resource that applies on this computer with the current options. */
-export interface Resource {
-  name: string;
-}
-
 export interface AppInfo {
   key: string;
   cachedCheck?: unknown;
@@ -25,7 +20,6 @@ export interface AppInfo {
   icon: string | null;
   /** Shown instead of `icon` in dark mode (`metadata.furnish.iconDark`). */
   iconDark: string | null;
-  resources: Resource[];
   hasHealthChecks: boolean;
   /** The app's DSC configuration document, as written in the collection. */
   source: string;
