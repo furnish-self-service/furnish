@@ -97,6 +97,29 @@ fn render_svg(data: &[u8], size: u32) -> Result<Vec<u8>> {
     Ok(rgba)
 }
 
+/// The icon with a dot in the lower right corner, set off by a gap: something needs attention.
+/// Orange, but in the icon's own color on a template image, whose colors macOS replaces.
+pub fn marked(mut icon: Icon) -> Icon {
+    let color = if icon.template { [0, 0, 0] } else { [0xf2, 0x6b, 0x1d] };
+    let side = SIZE as f32;
+    let (radius, gap) = (side * 0.21, side * 0.07);
+    let center = side - radius;
+    for (i, p) in icon.rgba.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((i as u32 % SIZE) as f32 + 0.5, (i as u32 / SIZE) as f32 + 0.5);
+        let distance = (x - center).hypot(y - center);
+        // How much of the pixel a circle covers, for smooth edges.
+        let covered = |radius: f32| (radius - distance + 0.5).clamp(0.0, 1.0);
+        let dot = covered(radius);
+        if dot > 0.0 {
+            p[..3].copy_from_slice(&color);
+            p[3] = (dot * 255.0).round() as u8;
+        } else {
+            p[3] = (f32::from(p[3]) * (1.0 - covered(radius + gap))).round() as u8;
+        }
+    }
+    icon
+}
+
 /// Every pixel in one gray (0 black, 255 white), keeping its transparency.
 fn tint(mut rgba: Vec<u8>, gray: u8) -> Vec<u8> {
     for p in rgba.chunks_exact_mut(4) {
@@ -210,6 +233,22 @@ mod tests {
         // Unreadable files fall through to the next.
         assert_eq!(choose(Some(&broken), Some(&logo), true, true), choose(None, Some(&logo), true, true));
         assert_eq!(choose(Some(&broken), Some(&broken), false, false), choose(None, None, false, false));
+    }
+
+    #[test]
+    fn the_mark_is_a_dot_set_off_from_the_icon() {
+        let dir = tempfile::tempdir().unwrap();
+        let logo = write(dir.path(), "logo.svg", RED_SQUARE);
+        let plain = choose(None, Some(&logo), false, true);
+        let icon = marked(choose(None, Some(&logo), false, true));
+        let dot = SIZE - SIZE / 5;
+        assert_eq!(pixel(&icon.rgba, dot, dot), [0xf2, 0x6b, 0x1d, 255]);
+        assert!((0..SIZE).any(|x| pixel(&icon.rgba, x, dot)[3] == 0), "a gap around the dot");
+        assert_eq!(pixel(&icon.rgba, SIZE / 4, SIZE / 4), pixel(&plain.rgba, SIZE / 4, SIZE / 4), "the rest stays");
+        // A template image keeps to one color, which macOS replaces.
+        let template = marked(choose(None, None, true, false));
+        assert!(template.template);
+        assert_eq!(pixel(&template.rgba, dot, dot), [0, 0, 0, 255]);
     }
 
     #[test]

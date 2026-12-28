@@ -743,6 +743,10 @@ export const fr: Record<keyof typeof en, Entry> = {
   'toast.saveSettings': 'Impossible d’enregistrer les paramètres',
   'toast.changeOption': 'Impossible de modifier {name}',
   'toast.saveAnswer': 'Impossible d’enregistrer la réponse pour {collection}',
+  // The notification about collections that haven't updated for a while
+  'updateFailure.title': 'Les mises à jour échouent depuis le {date}',
+  'updateFailure.signIn': 'Votre connexion à {name} a expiré. Reconnectez-vous pour recevoir les nouvelles apps et les mises à jour.',
+  'updateFailure.other': '{brand} ne peut pas mettre à jour {names}. Ouvrez {brand} pour en voir la raison.',
   // The tray menu (sent to src-tauri/src/tray.rs)
   'tray.open': 'Ouvrir {brand}',
   'tray.check': 'Rechercher des mises à jour',
@@ -750,6 +754,7 @@ export const fr: Record<keyof typeof en, Entry> = {
   'tray.quit': 'Quitter {brand}',
   'tray.updates': { one: '{n} mise à jour', other: '{n} mises à jour' },
   'tray.checking': 'Recherche de mises à jour…',
+  'tray.failing': 'Les mises à jour échouent',
   'tray.installing': 'Installation de {app}',
   'tray.uninstalling': 'Désinstallation de {app}',
   'tray.tooltip': '{brand} : {status}',

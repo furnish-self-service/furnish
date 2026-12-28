@@ -743,6 +743,10 @@ export const nl: Record<keyof typeof en, Entry> = {
   'toast.saveSettings': 'Kan de instellingen niet opslaan',
   'toast.changeOption': 'Kan {name} niet wijzigen',
   'toast.saveAnswer': 'Kan het antwoord voor {collection} niet opslaan',
+  // The notification about collections that haven't updated for a while
+  'updateFailure.title': 'Updates mislukken sinds {date}',
+  'updateFailure.signIn': 'Uw aanmelding bij {name} is verlopen. Meld u opnieuw aan om nieuwe apps en updates te krijgen.',
+  'updateFailure.other': '{brand} kan {names} niet bijwerken. Open {brand} om te zien waarom.',
   // The tray menu (sent to src-tauri/src/tray.rs)
   'tray.open': '{brand} openen',
   'tray.check': 'Controleren op updates',
@@ -750,6 +754,7 @@ export const nl: Record<keyof typeof en, Entry> = {
   'tray.quit': '{brand} afsluiten',
   'tray.updates': { one: '{n} update', other: '{n} updates' },
   'tray.checking': 'Controleren op updates…',
+  'tray.failing': 'Updates mislukken',
   'tray.installing': '{app} installeren',
   'tray.uninstalling': '{app} verwijderen',
   'tray.tooltip': '{brand}: {status}',

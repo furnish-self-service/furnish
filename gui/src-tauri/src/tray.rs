@@ -35,6 +35,9 @@ pub struct Texts {
     /// Updates waiting or what furnish is installing; empty: nothing.
     pub status: String,
     pub tooltip: String,
+    /// Mark the icon: collections haven't updated for a while.
+    #[serde(default)]
+    pub warning: bool,
 }
 
 impl Texts {
@@ -48,6 +51,7 @@ impl Texts {
             restart: "Restart to update".into(),
             status: String::new(),
             tooltip: brand.into(),
+            warning: false,
         }
     }
 }
@@ -259,21 +263,24 @@ pub fn create(app: &AppHandle, texts: &Texts) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The branding files (with when they changed) and the taskbar's darkness the icon is made from.
-type Key = (Option<(PathBuf, Option<SystemTime>)>, Option<(PathBuf, Option<SystemTime>)>, bool);
+/// The branding files (with when they changed), the taskbar's darkness and the mark the icon is
+/// made from.
+type Key = (Option<(PathBuf, Option<SystemTime>)>, Option<(PathBuf, Option<SystemTime>)>, bool, bool);
 
 /// What the icon shows now, so it is only made again when that changes.
 static SHOWN: Mutex<Option<Key>> = Mutex::new(None);
 
 fn key() -> Key {
     let stamp = |path: Option<PathBuf>| path.map(|p| (fs::metadata(&p).and_then(|m| m.modified()).ok(), p)).map(|(m, p)| (p, m));
-    (stamp(catalog::branding_tray_icon()), stamp(catalog::branding_logo()), bar_is_dark())
+    let warning = TEXTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|t| t.warning);
+    (stamp(catalog::branding_tray_icon()), stamp(catalog::branding_logo()), bar_is_dark(), warning)
 }
 
 fn wanted() -> (Key, crate::tray_icon::Icon) {
     let key = key();
     let path = |f: &Option<(PathBuf, Option<SystemTime>)>| f.as_ref().map(|(p, _)| p.clone());
     let icon = crate::tray_icon::choose(path(&key.0).as_deref(), path(&key.1).as_deref(), cfg!(target_os = "macos"), key.2);
+    let icon = if key.3 { crate::tray_icon::marked(icon) } else { icon };
     (key, icon)
 }
 
@@ -282,7 +289,7 @@ fn image(rgba: Vec<u8>) -> tauri::image::Image<'static> {
     tauri::image::Image::new_owned(rgba, size, size)
 }
 
-/// Show the icon for the current branding and taskbar theme, if either changed. Cheap otherwise.
+/// Show the icon for the current branding, taskbar theme and mark, if one changed. Cheap otherwise.
 pub fn refresh_icon(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(ID) else { return };
     let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());

@@ -765,6 +765,10 @@ export const pl: Record<keyof typeof en, Entry> = {
   'toast.saveSettings': 'Nie można zapisać ustawień',
   'toast.changeOption': 'Nie można zmienić opcji {name}',
   'toast.saveAnswer': 'Nie można zapisać odpowiedzi dla kolekcji {collection}',
+  // The notification about collections that haven't updated for a while
+  'updateFailure.title': 'Aktualizacje nie działają od {date}',
+  'updateFailure.signIn': 'Sesja logowania w {name} wygasła. Zaloguj się ponownie, aby otrzymywać nowe aplikacje i aktualizacje.',
+  'updateFailure.other': 'Aplikacja {brand} nie może zaktualizować: {names}. Otwórz aplikację {brand}, aby sprawdzić przyczynę.',
   // The tray menu (sent to src-tauri/src/tray.rs)
   'tray.open': 'Otwórz aplikację {brand}',
   'tray.check': 'Sprawdź aktualizacje',
@@ -772,6 +776,7 @@ export const pl: Record<keyof typeof en, Entry> = {
   'tray.quit': 'Zakończ aplikację {brand}',
   'tray.updates': { one: '{n} aktualizacja', few: '{n} aktualizacje', many: '{n} aktualizacji', other: '{n} aktualizacji' },
   'tray.checking': 'Sprawdzanie aktualizacji…',
+  'tray.failing': 'Aktualizacje nie działają',
   'tray.installing': 'Instalowanie aplikacji {app}',
   'tray.uninstalling': 'Odinstalowywanie aplikacji {app}',
   'tray.tooltip': '{brand}: {status}',

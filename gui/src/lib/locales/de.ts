@@ -741,6 +741,10 @@ export const de: Record<keyof typeof en, string | { one: string; other: string }
   'toast.saveSettings': 'Die Einstellungen konnten nicht gespeichert werden',
   'toast.changeOption': '{name} konnte nicht geändert werden',
   'toast.saveAnswer': 'Die Antwort für {collection} konnte nicht gespeichert werden',
+  // The notification about collections that haven't updated for a while
+  'updateFailure.title': 'Updates schlagen seit {date} fehl',
+  'updateFailure.signIn': 'Ihre Anmeldung bei {name} ist abgelaufen. Melden Sie sich erneut an, um neue Apps und Updates zu erhalten.',
+  'updateFailure.other': '{brand} kann {names} nicht aktualisieren. Öffnen Sie {brand}, um den Grund zu sehen.',
   // The tray menu (sent to src-tauri/src/tray.rs)
   'tray.open': '{brand} öffnen',
   'tray.check': 'Nach Updates suchen',
@@ -748,6 +752,7 @@ export const de: Record<keyof typeof en, string | { one: string; other: string }
   'tray.quit': '{brand} beenden',
   'tray.updates': { one: '{n} Update', other: '{n} Updates' },
   'tray.checking': 'Suche nach Updates…',
+  'tray.failing': 'Updates schlagen fehl',
   'tray.installing': '{app} wird installiert',
   'tray.uninstalling': '{app} wird deinstalliert',
   'tray.tooltip': '{brand}: {status}',

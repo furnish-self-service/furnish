@@ -200,6 +200,8 @@ export interface CollectionInfo {
   locales: Record<string, import('./content.ts').LocaleFile>;
   /** The server had a newer commit than the one checked out, when furnish last looked. */
   updateAvailable: boolean;
+  /** Since when (Unix milliseconds) its updates fail without one succeeding. */
+  failingSince: number | null;
 }
 
 export type Tracking = { mode: 'default' } | { mode: 'branch'; name: string } | { mode: 'tag'; pattern: string; order?: 'version' | 'newest' };
@@ -476,8 +478,14 @@ export interface TrayTexts {
   restart: string;
   status: string;
   tooltip: string;
+  /** Mark the icon: collections haven't updated for a while. */
+  warning: boolean;
 }
 export const setTray = (texts: TrayTexts) => invoke<void>('set_tray', { texts });
+/** A desktop notification that collections haven't updated for a while; `open` labels its action. */
+export const notifyUpdateFailure = (title: string, body: string, open: string) => invoke<void>('notify_update_failure', { title, body, open });
+/** That notification was chosen (the window is shown already). */
+export const onUpdateFailureChosen = (handler: () => void) => listen('furnish://update-failure-chosen', () => handler());
 /** Check for updates, chosen in the tray menu. */
 export const onCheckUpdates = (handler: () => void) => listen('furnish://check-updates', () => handler());
 /** Settings…, chosen in the tray menu (the window is shown already). */

@@ -36,6 +36,9 @@ export function formatDate(day: string) {
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(current.lang, { dateStyle: 'medium' });
 }
 
+/** The day of a time, written the local way. */
+export const formatDay = (ms: number) => new Date(ms).toLocaleDateString(current.lang, { dateStyle: 'medium' });
+
 /** A duration: milliseconds below a second, else seconds with one decimal. */
 export const formatDuration = (ms: number) =>
   ms < 1000

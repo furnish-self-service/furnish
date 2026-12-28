@@ -10,8 +10,9 @@ import { scanOrder, scanTogether, StatusChecks } from './status-checks';
 import { desktopRestart, type RestartState } from './desktop-restart';
 import type { AppInfo, CollectionInfo, KitInfo, LogLine, Settings, Status } from './api';
 import { applyBranding, type Branding } from './brand';
-import { setLanguage, t, terror, formatDate, lang } from './i18n.svelte';
+import { setLanguage, t, terror, formatDate, formatDay, lang } from './i18n.svelte';
 import { serverLooks } from './schedule';
+import { assess, CONFIRM_MS, isTold, signInFor, type Told } from './update-failures';
 import { contentLanguage, lookup, matches, searchTexts, valueKey } from './content';
 import { urgent, urgentAction } from './required';
 
@@ -33,6 +34,15 @@ export interface Toast {
   kind: 'success' | 'error' | 'info';
   title: string;
   detail?: string;
+}
+
+const TOLD_FAILURES = 'furnish.toldUpdateFailures';
+function readToldFailures(): Told {
+  try {
+    return JSON.parse(localStorage.getItem(TOLD_FAILURES) ?? '{}');
+  } catch {
+    return {};
+  }
 }
 
 export const store = $state({
@@ -92,6 +102,8 @@ export const store = $state({
     /** Why automatic app updates are waiting (computer busy), if they are. */
     postponed: null as string | null,
   },
+  /** Lasting failures of collection updates the person was notified about. */
+  toldFailures: readToldFailures(),
   /** furnish's own updates: how it was installed, a newer version, its download. */
   selfUpdate: null as api.SelfUpdateStatus | null,
   /** Restart to update was chosen: it happens once nothing is installing. */
@@ -611,6 +623,7 @@ export async function checkForUpdates() {
     } catch (e) {
       store.autoUpdate.error = message(e);
     }
+    await noticeLastingFailures();
     checkSelfUpdate();
     // A catalog reload already checks every app, including newly added ones.
     if (catalogWasChecking || catalogLoad !== catalogAtStart) {
@@ -627,6 +640,37 @@ export async function checkForUpdates() {
     store.autoUpdate.running = false;
   }
 }
+
+let suspectedAt: number | null = null;
+let confirmTimer: ReturnType<typeof setTimeout> | undefined;
+/** Notify once when collections haven't updated for a while; the tray icon stays marked until they
+ *  do. For people who never open the window (see update-failures.ts). */
+async function noticeLastingFailures() {
+  clearTimeout(confirmTimer);
+  // The sign-in may have expired while furnish runs: also for the banner in the window.
+  if (store.collections.some((c) => c.failingSince !== null)) await refreshEndpoints();
+  const next = assess(store.collections, store.toldFailures, suspectedAt, Date.now());
+  suspectedAt = next.suspectedAt;
+  if (next.recheck) confirmTimer = setTimeout(checkForUpdates, CONFIRM_MS);
+  if (!next.tell.length) return;
+  // Collections that update again drop out, so their next lasting failure is told again.
+  const told = [...store.collections.filter((c) => isTold(c, store.toldFailures)), ...next.tell];
+  store.toldFailures = Object.fromEntries(told.map((c) => [c.name, c.failingSince!]));
+  try {
+    localStorage.setItem(TOLD_FAILURES, JSON.stringify(store.toldFailures));
+  } catch {}
+  const brand = store.brand.name;
+  const signedOut = signInFor(next.tell, store.endpoints);
+  const since = Math.min(...next.tell.map((c) => c.failingSince!));
+  const body = signedOut
+    ? t('updateFailure.signIn', { name: signedOut.name })
+    : t('updateFailure.other', { brand, names: next.tell.map((c) => c.name).join(', ') });
+  api.notifyUpdateFailure(t('updateFailure.title', { date: formatDay(since) }), body, t('tray.open', { brand })).catch(() => {});
+}
+// The sign-in banner is on every page; other problems are explained in Settings.
+api.onUpdateFailureChosen(() => {
+  store.view = { page: signInFor(store.collections, store.endpoints) ? 'collections' : 'settings' };
+});
 
 /** Automatic updates for one app (on by default). */
 export function setAutoUpdate(key: string, on: boolean) {
@@ -820,13 +864,16 @@ export function trayTexts(): api.TrayTexts {
   const updates = store.apps.filter((a) => appStatus(a.key) === 'needsUpdate').length;
   const busyApp = busy ? appByKey(busy) : undefined;
   const app = busy && (busyApp ? appName(busyApp) : busy);
+  const warning = store.collections.some((c) => isTold(c, store.toldFailures));
   const status = app
     ? t(store.busy[busy] === 'uninstall' ? 'tray.uninstalling' : 'tray.installing', { app })
     : store.autoUpdate.running
       ? t('tray.checking')
-      : updates
-        ? t('tray.updates', { n: updates })
-        : '';
+      : warning
+        ? t('tray.failing')
+        : updates
+          ? t('tray.updates', { n: updates })
+          : '';
   return {
     open: t('tray.open', { brand }),
     check: t('tray.check'),
@@ -835,6 +882,7 @@ export function trayTexts(): api.TrayTexts {
     restart: store.installedDesktop ? '' : t('tray.restartToUpdate'),
     status,
     tooltip: status ? t('tray.tooltip', { brand, status }) : brand,
+    warning,
   };
 }
 
@@ -883,8 +931,10 @@ export async function refreshEndpoints() {
 
 /** Sign in to an organization's furnish address again, then set up its collections. */
 export async function signIn(origin: string) {
+  let signedIn = false;
   try {
     for (const problem of await api.signIn(origin)) toast('error', t('toast.setupCollection'), problem);
+    signedIn = true;
     toast('success', t('toast.signedIn', { name: store.endpoints.find((e) => e.origin === origin)?.name ?? origin }));
   } catch (e) {
     toast('error', t('toast.signInFailed'), message(e));
@@ -893,6 +943,8 @@ export async function signIn(origin: string) {
   }
   await refreshEndpoints();
   await loadAll();
+  // What the expired sign-in kept from updating.
+  if (signedIn && store.collections.some((c) => c.failingSince !== null)) checkForUpdates();
 }
 
 // Keep the visible confirmation bound to one URL, even when more links arrive.

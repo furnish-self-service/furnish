@@ -740,6 +740,10 @@ export const en = {
   'toast.saveSettings': "Couldn't save the settings",
   'toast.changeOption': "Couldn't change {name}",
   'toast.saveAnswer': "Couldn't save the answer for {collection}",
+  // The notification about collections that haven't updated for a while
+  'updateFailure.title': 'Updates have been failing since {date}',
+  'updateFailure.signIn': 'Your sign-in to {name} has expired. Sign in again to get new apps and updates.',
+  'updateFailure.other': "{brand} can't update {names}. Open {brand} to see why.",
   // The tray menu (sent to src-tauri/src/tray.rs)
   'tray.open': 'Open {brand}',
   'tray.check': 'Check for updates',
@@ -747,6 +751,7 @@ export const en = {
   'tray.quit': 'Quit {brand}',
   'tray.updates': { one: '{n} update', other: '{n} updates' },
   'tray.checking': 'Checking for updates…',
+  'tray.failing': 'Updates are failing',
   'tray.installing': 'Installing {app}',
   'tray.uninstalling': 'Uninstalling {app}',
   'tray.tooltip': '{brand}: {status}',

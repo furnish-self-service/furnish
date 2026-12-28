@@ -148,3 +148,29 @@ fn preview_compares_releases_and_guards_reviewed_adoption() {
     cli(root, &["collection", "update", "work", "--reviewed", &initial, &newer], true);
     assert_eq!(head(), newer);
 }
+
+#[test]
+fn a_failing_update_is_remembered_from_the_first_failure_until_one_succeeds() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let repo = root.join("published");
+    fs::create_dir_all(repo.join("apps")).unwrap();
+    git(&repo, &["init", "--initial-branch=main"]);
+    git(&repo, &["commit", "--allow-empty", "-m", "first"]);
+    cli(root, &["collection", "add", repo.to_str().unwrap(), "--name", "work"], true);
+    let failures = || -> serde_json::Value {
+        fs::read(root.join("data/update-failures.json")).map_or(serde_json::json!({}), |b| serde_json::from_slice(&b).unwrap())
+    };
+    assert_eq!(failures(), serde_json::json!({}));
+
+    fs::rename(&repo, root.join("offline")).unwrap();
+    cli(root, &["collection", "update", "work"], false);
+    let first = failures();
+    assert!(first["work"].is_u64(), "{first}");
+    cli(root, &["collection", "update", "work"], false);
+    assert_eq!(failures(), first);
+
+    fs::rename(root.join("offline"), &repo).unwrap();
+    cli(root, &["collection", "update", "work"], true);
+    assert_eq!(failures(), serde_json::json!({}));
+}
