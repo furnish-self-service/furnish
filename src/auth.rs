@@ -28,9 +28,11 @@ impl std::error::Error for CredentialsRequired {}
 
 /// Whether git failed because the server wants (other) credentials.
 pub fn is_auth_failure(stderr: &str) -> bool {
-    ["Authentication failed", "could not read Username", "could not read Password", "terminal prompts disabled", "401", "403 Forbidden", "HTTP Basic: Access denied"]
+    ["Authentication failed", "could not read Username", "could not read Password", "terminal prompts disabled", "403 Forbidden", "HTTP Basic: Access denied"]
         .iter()
         .any(|s| stderr.contains(s))
+        // The status on its own: a port, path or commit may contain the same digits.
+        || stderr.split_whitespace().any(|word| word.trim_matches(|c: char| c.is_ascii_punctuation()) == "401")
 }
 
 /// Advice for SSH failures in an app without a terminal to ask in.
@@ -243,6 +245,14 @@ mod tests {
         assert!(is_auth_failure("fatal: Authentication failed for 'https://x/'"));
         assert!(is_auth_failure("fatal: could not read Username for 'https://x': terminal prompts disabled"));
         assert!(!is_auth_failure("fatal: repository 'https://x/' not found"));
+        assert!(is_auth_failure("fatal: unable to access 'https://x/': The requested URL returned error: 401"));
+        assert!(is_auth_failure("error: RPC failed; HTTP 401 curl 22 The requested URL returned error: 401"));
+        assert!(is_auth_failure("batch response: 401 Unauthorized"));
+        // The number can also be part of an address, a name or a commit.
+        for url in ["http://127.0.0.1:40117/apps.git", "https://git.acme.tld/team-401/apps.git", "https://git.acme.tld/401/apps.git"] {
+            assert!(!is_auth_failure(&format!("fatal: unable to access '{url}/': The requested URL returned error: 429")), "{url}");
+        }
+        assert!(!is_auth_failure("fatal: bad object 9e401f82"));
         assert!(ssh_advice("Host key verification failed.").is_some());
     }
 }
